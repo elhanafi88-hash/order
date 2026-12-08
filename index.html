@@ -377,7 +377,7 @@ function dTag(o){return o?h('span',{class:'dtag '+(isBr(o)?'br':'st')},isBr(o)?'
 function dName(o){return o?(isBr(o)?'BRACKET':'حديد'):''}
 function dOk(o){return S.dv==='all'||!o||divOf(o)===S.dv}
 function dSuf(o){return isBr(o)?' BRK':''}
-var FIN=[['galv','جلفنة'],['powder','بودر كوتنج'],['epoxy','طلاء إيبوكسي'],['paint','دهان'],['none','بدون تشطيب']];
+var FIN=[['galv','جلفنة'],['powder','بودر كوتنج'],['epoxy','طلاء إيبوكسي'],['paint','دهان'],['none','بدون تشطيب'],['tbc','لسه ماتحددش']];
 function finOf(it){return it.finish||(it.galv===false?'none':'galv')}
 function finLabel(k){var f=FIN.filter(function(x){return x[0]===k})[0];return f?f[1]:k}
 function orderOf(id){return V.by[id]?V.by[id].o:null}
@@ -1913,11 +1913,13 @@ function openOrder(id){
   var oldMats=o?D.mats.filter(function(m){return m.orderId===o.id}):[];
   var mats=oldMats.map(function(m){return {id:m.id,code:m.code||'',name:m.name||'',qty:m.required,unit:m.unit||''}});
   if(!o)mats=[{code:'',name:'',qty:'',unit:'PCS'}];
-  var itemsBox=h('div'),matsBox=h('div'),err=h('div',{class:'msg',role:'alert'}),sug=h('div',{class:'small-t',style:'grid-column:1/-1'}),lastEst='';
+  var itemsBox=h('div'),matsBox=h('div'),err=h('div',{class:'msg',role:'alert'}),sug=h('div',{class:'small-t',style:'grid-column:1/-1'}),lastEst='',warned=false;
+  var saveBtn=h('button',{class:'btn primary',type:'button',onclick:function(){save()}},'حفظ');
+  function unwarn(){if(warned){warned=false;saveBtn.textContent='حفظ';err.textContent='';err.className='msg'}}
   function drawItems(){
     itemsBox.textContent='';
     items.forEach(function(it,i){
-      var fs=h('select',{'aria-label':'التشطيب',onchange:function(e){it.finish=e.target.value;upd()}},FIN.map(function(x){return h('option',{value:x[0]},x[1])}));fs.value=it.finish;
+      var fs=h('select',{'aria-label':'التشطيب',onchange:function(e){it.finish=e.target.value;unwarn();upd()}},FIN.map(function(x){return h('option',{value:x[0]},x[1])}));fs.value=it.finish;
       itemsBox.appendChild(h('div',{class:'irow'},
         h('input',{type:'text',value:it.type,placeholder:'النوع (TYPE-02)','aria-label':'نوع الرسمة',oninput:function(e){it.type=e.target.value}}),
         h('input',{type:'text',value:it.code,placeholder:'عنوان الرسمة (F-01)','aria-label':'عنوان الرسمة',oninput:function(e){it.code=e.target.value}}),
@@ -1952,7 +1954,7 @@ function openOrder(id){
     var tmp=Object.assign({},o||{id:'__new'},{division:f.division.value,startDate:f.start.value,prodEnd:f.pe.value,galvDays:f.gd.value,finDays:f.fdd.value,
       items:items.map(itemFromRow).filter(function(i){return i.name&&i.qty>0})});
     var x=calcOrder(tmp,agg());lastEst=x.est;
-    [f.start,f.pe,f.due].forEach(function(e){e.classList.toggle('need',!e.value)});
+    [f.start,f.pe,f.due].forEach(function(e){e.classList.toggle('need',!e.value)});f.client.classList.toggle('need',!f.client.value.trim());
     sug.textContent='';sug.className='small-t auto';
     var sc=schedOf(x);
     sug.appendChild(document.createTextNode('بدء الإنتاج '+(x.started?'الفعلي: ':'المتوقع: ')+fd(sc.s)+(x.matDate&&!x.started&&x.matDate>x.base?' (متأجّل لوصول الخامة)':'')+' · نهاية الإنتاج: '+fd(sc.e1)+(sc.gd?' · نهاية الجلفنة: '+fd(sc.e2):'')+(x.noDate&&!x.started?' · في خامة ناقصة من غير ميعاد وصول':'')+' · الموعد المقترح للتسليم: '));
@@ -1960,6 +1962,7 @@ function openOrder(id){
     sug.appendChild(h('button',{class:'btn small',type:'button',onclick:function(){f.due.value=lastEst}},'اعتمده كميعاد التسليم'));
   }
   [f.start,f.pe,f.gd,f.fdd,f.division,f.due].forEach(function(e){e.addEventListener('input',upd)});
+  [f.due,f.client].forEach(function(e){e.addEventListener('input',function(){unwarn();f.client.classList.toggle('need',!f.client.value.trim())})});
   drawItems();drawMats();
   var body=h('div',null,
     h('div',{class:'grid'},fld('القسم',f.division),fld('رقم أمر الإنتاج (PDO)',f.no),fld('تاريخ أمر الإنتاج',f.pdate),fld('وصف الأوردر (اختياري)',f.title,true),fld('العميل (الأوردرات بتتجمع تحته)',f.client),h('datalist',{id:'o-client-list'},clientList().map(function(c){return h('option',{value:c})})),fld('اسم المشروع (مثال: CANOPY)',f.site),fld('المسؤول عن الأوردر',f.owner),
@@ -1972,7 +1975,7 @@ function openOrder(id){
     h('div',{class:'grid'},h('div',{class:'small-t',style:'grid-column:1/-1'},'بدء ونهاية الإنتاج بتتحدد مع مسؤول الإنتاج. الجلفنة بتبدأ بعد نهاية الإنتاج. لو في خامة ناقصة، البدء والنهاية بيتأجلوا لحد وصولها.'),fld('بدء الإنتاج (من مسؤول الإنتاج)',f.start),fld('نهاية الإنتاج (من مسؤول الإنتاج)',f.pe),fld('مدة الجلفنة / البودر بعد الإنتاج (أيام، تلقائي 3 لو فاضية)',f.gd),fld('مدة التنظيف والفحص (أيام، تلقائي: حديد 2 / BRACKET 0)',f.fdd),sug),
     err,
     h('div',{class:'actions'},
-      h('button',{class:'btn primary',type:'button',onclick:save},'حفظ'),h('button',{class:'btn',type:'button',onclick:closeModal},'إغلاق'),h('span',{class:'sp'}),
+      saveBtn,h('button',{class:'btn',type:'button',onclick:closeModal},'إغلاق'),h('span',{class:'sp'}),
       o?delBtn('مسح الأوردر وكل تسجيلاته',function(){
         remove('orders',o.id);
         returnToStock(D.mats.filter(function(r){return r.orderId===o.id}),'مسح أوردر '+o.no);['mats','prod','galv','qc','deliv'].forEach(function(c){D[c].filter(function(r){return r.orderId===o.id}).forEach(function(r){remove(c,r.id)})});
@@ -1980,11 +1983,17 @@ function openOrder(id){
         closeModal();
       }):null));
   function save(){
+    err.className='msg';
     var no=f.no.value.trim(),its=items.map(itemFromRow).filter(function(i){return i.name&&i.qty>0});
     if(!no){err.textContent='اكتب رقم أمر الإنتاج.';return}
     if(!f.site.value.trim()&&!f.title.value.trim()){err.textContent='اكتب اسم المشروع.';return}
     if(D.orders.some(function(x){return x.no===no&&(!o||x.id!==o.id)})){err.textContent='رقم الأوردر ده موجود قبل كده.';return}
     if(!its.length){err.textContent='ضيف رسمة واحدة على الأقل بنوعها أو عنوانها وكميتها.';return}
+    var warn=[],tb=its.filter(function(i){return i.finish==='tbc'}).length;
+    if(!f.due.value)warn.push('مفيش تاريخ تسليم مطلوب (الأوردر مش هيبان متأخر أبدًا)');
+    if(!f.client.value.trim())warn.push('مفيش عميل');
+    if(tb)warn.push('التشطيب لسه ماتحددش في '+tb+(tb===1?' رسمة':' رسومات'));
+    if(warn.length&&!warned){warned=true;err.className='msg warn';err.textContent='تنبيه: '+warn.join(' · ')+'. كمّلهم، أو اضغط تاني للحفظ كده.';saveBtn.textContent='احفظ برغم التنبيه';return}
     var ob=o?Object.assign({},o):{id:newId(),createdAt:new Date().toISOString()};
     ob.no=no;ob.pdoDate=f.pdate.value;ob.title=f.title.value.trim();ob.site=f.site.value.trim();ob.owner=f.owner.value.trim();ob.due=f.due.value;ob.notes=f.notes.value.trim();
     ob.startDate=f.start.value;ob.prodEnd=f.pe.value;ob.galvDays=f.gd.value===''?'':n(f.gd.value);ob.finDays=f.fdd.value===''?'':n(f.fdd.value);
@@ -2257,7 +2266,7 @@ function pdfItems(list,have){
   var out=[],k=(have||[]).length;
   list.forEach(function(d){k++;var code=d.code||'',type=d.type||(code?'':('D-'+String(k).padStart(2,'0'))),nm=[type,code].filter(Boolean).join(' · '),key=nm.toLowerCase()+'|'+n(d.qty);
     if(used[key]){used[key]--;return}
-    out.push({id:'i'+newId(),type:type,code:code,name:nm,qty:d.qty,finish:'none'})});
+    out.push({id:'i'+newId(),type:type,code:code,name:nm,qty:d.qty,finish:'tbc'})});
   return out;
 }
 function addPdfItems(orderId,list){
@@ -2715,6 +2724,7 @@ Object.assign(DICT,{"مخزن الحديد": "Steel store", "مخزن BRACKET": 
 Object.assign(DICT,{"زوّد كمية في ": "Add quantity to ", "صحّح الرصيد في ": "Fix balance in ", "الكمية اللي وصلت": "Quantity received", "تاريخ الوصول": "Date received", "كمية جديدة دخلت": "New quantity in", "تصحيح رصيد": "Balance fix", "العدد اللي لقيته فعلًا في المخزن (من غير المحجوز للأوردرات)": "Actual count in store (excluding reserved)", "اكتب الكمية اللي وصلت.": "Enter the quantity received.", "اكتب العدد اللي لقيته فعلًا.": "Enter the actual count.", "لما توصل كمية جديدة للمخزن (من المورد مثلًا)": "When new stock arrives (e.g. from a supplier)", "لو عدّيت الخامة ولقيت الرقم مختلف عن السيستم": "If your physical count differs from the system", "كل اللي دخل وخرج من الخامة دي": "Everything in and out for this material"});
 Object.assign(DICT,{"المخزن": "Store", "في المخزن": "In store", "مطلوب للأوردرات": "Needed by orders", "متوفر للأوردرات": "Covered for orders", "ناقص في الأوردرات": "Short in orders", "بعد المخزن": "After store", "حجز لأوردر": "Reserve for order", "حجز من المخزن": "Reserve from store", "من المخزن": "From store", "➕ زوّد كمية": "➕ Add quantity", "✎ صحّح الرصيد": "✎ Fix balance", "📋 السجل": "📋 History", "+ خامة للمخزن": "+ Store material", "خامة جديدة للمخزن": "New store material", "الرصيد الموجود دلوقتي": "Quantity on hand now", "وارد للمخزن": "Stock in", "الكمية الواردة": "Quantity in", "تاريخ الوارد": "Date in", "حفظ وروح للحجز": "Save and reserve", "جرد المخزن": "Store count", "الموجود فعلًا (من غير المحجوز للأوردرات)": "Actual on hand (excluding reserved)", "حركة المخزن": "Store moves", "رصيد أول": "Opening balance", "فك حجز": "Unreserve", "رجوع للمخزن": "Returned to store", "جرد / تسوية": "Count / adjustment", "حفظ الحجز": "Save reservation", "محجوز من المخزن": "Reserved from store", "منه من المخزن": "Of which from store", "كمّل الناقص": "Fill shortage", "ممكن تحجز منها": "Can reserve", "محتاج شراء": "Need to buy", "موجود في المخزن": "In stock", "خامات في الشيت": "Materials", "ممكن تحجز منها دلوقتي": "Can reserve now", "المخزن فاضي": "Store is empty", "ناقص — محتاج شراء": "Short — need to buy", "المخزن يكفي — احجز": "Store covers it — reserve", "المخزن يكفي جزء": "Store covers part", "الأوردرات مكتملة": "Orders covered", "مش مطلوبة دلوقتي": "Not needed now", "ناقص في:": "Short in:", "يفضل": "left", "هيتحجز": "Will reserve", "هيرجع للمخزن": "Will return to store", "هيفضل في المخزن": "Left in store", "دور بالكود أو اسم الخامة": "Search code or material name", "مفيش حركة لسه": "No moves yet", "مسح أوردر": "Order deleted", "مسح خامة من أوردر": "Material removed from order", "المخزن مش مكفي. المتاح": "Not enough in store. Available"});
 Object.assign(DICT,{"⚠ محتاج متابعة": "⚠ Needs attention", "🔴 عاجل": "🔴 Urgent", "عاجل": "Urgent", "وقف بعد ما بدأ": "Stalled after start", "أكتر من المطلوب": "More than ordered", "لسه ما بدأش": "Not started yet", "من غير ميعاد تسليم": "No due date", "من غير عميل": "No client", "التشطيب مش محدد": "Finish not set", "مفيش رسومات": "No drawings", "تسليم من غير إنتاج متسجّل": "Delivered without recorded production", "آخر حركة": "Last movement", "محتاج إيه": "What is needed", "✎ كمّل البيانات": "✎ Complete the data", "🟠 بيانات ناقصة أو لسه ما بدأش": "🟠 Missing data or not started", "مفيش حركة من": "No movement for", "ما اتسجّلش عليه أي حركة من": "No movement recorded for", "التشطيب لسه ماتحددش في": "Finish not decided on", "كل الرسومات \"بدون تشطيب\" — اتأكد مش جلفنة": "All drawings \"no finish\" — check it is not galvanized", "مفيش رسومات في الأوردر": "No drawings in the order", "أكتر من المطلوب:": "More than ordered:", "اتسلّم أكتر من اللي اتسجّل إنتاجه": "Delivered more than recorded production", "من غير ميعاد وصول": "with no arrival date", "مفيش أوردرات محتاجة متابعة هنا": "No orders need attention here", "أوردرات محتاجة متابعة": "Orders needing attention", "الأوردرات المفتوحة اللي محتاجة قرار أو بيانات. عاجل = متأخر، موقوف، أكتر من المطلوب، أو بدأ ووقف (مفيش إنتاج ولا جلفنة ولا فحص ولا تسليم متسجّل من": "Open orders that need a decision or data. Urgent = late, on hold, more than ordered, or started then stalled (no production, galvanizing, QC or delivery recorded for", "أيام أو أكتر). كل ده محسوب من الحركات، ومفيش حاجة بتتغيّر لوحدها. اضغط على الأوردر لتفاصيله، أو \"✎ كمّل البيانات\" لتعديله.": "days or more). All of this is computed from the movements; nothing changes by itself. Click an order for details, or \"✎ Complete the data\" to edit it."});
+Object.assign(DICT,{"لسه ماتحددش": "TBC", "مفيش تاريخ تسليم مطلوب (الأوردر مش هيبان متأخر أبدًا)": "No required delivery date (the order will never show as late)", "مفيش عميل": "No client", "كمّلهم، أو اضغط تاني للحفظ كده.": "Fill them in, or click again to save as is."});
 var LET=/[ء-ي]/,AR=/[؀-ۿ]/;
 var keys=Object.keys(DICT).sort(function(a,b){return b.length-a.length});
 function esc(s){return s.replace(/[.*+?^${}()|[\]\\\/]/g,'\\$&')}
