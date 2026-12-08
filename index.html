@@ -333,7 +333,7 @@ var COLS=['orders','mats','prod','galv','qc','deliv','docs','settings','stock'];
 var D={};COLS.forEach(function(c){D[c]=[]});
 var S={tab:'tracking',tc:'all',oc:'all',tm:'all',th:'all',dv:'all',en:'',enMsg:'',tf:'open',tq:'',pf:'all',q:'',f:'open',stage:'',rep:'prod',from:'',to:'',mf:'all',sf:'all',sq:''};
 var db=null,as=null,usingDb=false,dl=null,chain=Promise.resolve(),rt=0,V={list:[],by:{},M:{}};
-var TABS=[['tracking','شيت المتابعة'],['entry','✎ إدخال بيانات'],['orders','الأوردرات'],['schedule','جدول الإنتاج'],['materials','شيت الخامات'],['store','المخزن'],['purchase','طلبات الشراء'],['galvanizing','إرسال للجلفنة (DN)'],['delivery','التسليم'],['files','الملفات'],['reports','التقارير']];
+var TABS=[['tracking','شيت المتابعة'],['attention','⚠ محتاج متابعة'],['entry','✎ إدخال بيانات'],['orders','الأوردرات'],['schedule','جدول الإنتاج'],['materials','شيت الخامات'],['store','المخزن'],['purchase','طلبات الشراء'],['galvanizing','إرسال للجلفنة (DN)'],['delivery','التسليم'],['files','الملفات'],['reports','التقارير']];
 var ST={new:'جديد',prod:'قيد الإنتاج',galv:'عند الجلفنة',back:'راجع من الجلفنة',pack:'تنظيف وتغليف وفحص',ready:'جاهز للتسليم',part:'تسليم جزئي',done:'تم التسليم',hold:'موقوف',cancel:'ملغي'};
 var $=function(id){return document.getElementById(id)};
 
@@ -493,7 +493,42 @@ function compute(){
   V.M=agg();V.by={};V.list=D.orders.map(function(o){var x=calcOrder(o,V.M);V.by[o.id]=x;return x});
   D.orders.slice().sort(byNo).forEach(function(o,i){V.by[o.id].ci=i%10});
   V.list.sort(function(a,b){return byPri(a.o,b.o)||byNo(a.o,b.o)});
+  var lm=lastMoves();V.list.forEach(function(x){x.lastMove=lm[x.o.id]||'';x.attn=attnOf(x)});
 }
+/* ---------- needs attention (computed at render time, nothing stored) ---------- */
+var STALL_DAYS=7;
+/* [key, chip label, flag colour, 1 = urgent / 2 = missing data or not started] */
+var ATT=[['late','متأخر','late',1],['hold','موقوف','late',1],['stall','وقف بعد ما بدأ','soon',1],['over','أكتر من المطلوب','late',1],
+  ['nomove','لسه ما بدأش','soon',2],['nodue','من غير ميعاد تسليم','soon',2],['noclient','من غير عميل','soon',2],['fin','التشطيب مش محدد','soon',2],['mat','الخامات','soon',2],['noitems','مفيش رسومات','soon',2],['norec','تسليم من غير إنتاج متسجّل','soon',2]];
+function attLv(k){var a=ATT.filter(function(z){return z[0]===k})[0];return a?a[3]:2}
+function isUrgent(x){return x.attn.some(function(r){return attLv(r[0])===1})}
+function lastMoves(){
+  var m={};function k(id,d){if(d&&(!m[id]||d>m[id]))m[id]=d}
+  D.prod.forEach(function(r){k(r.orderId,r.date)});D.qc.forEach(function(r){k(r.orderId,r.date)});D.deliv.forEach(function(r){k(r.orderId,r.date)});
+  D.galv.forEach(function(r){k(r.orderId,r.date);(r.returns||[]).forEach(function(y){k(r.orderId,y.date)})});
+  return m;
+}
+function dys(d){return d+(d===1?' يوم':(d<=10?' أيام':' يوم'))}
+function attnOf(x){
+  var o=x.o,a=[],td=today();if(x.closed)return a;
+  function A(k,t){a.push([k,t])}
+  if(x.late)A('late','متأخر '+dys(x.late));
+  if(x.st==='hold'){var hd=o.holdDate?dayDiff(td,o.holdDate):0;A('hold','موقوف: '+hrName(o.holdReason)+(hd>0?' من '+dys(hd):''))}
+  else{var ref=x.lastMove||o.pdoDate||String(o.createdAt||'').slice(0,10),sd=ref?dayDiff(td,ref):0;
+    if(sd>=STALL_DAYS&&!(o.startDate&&o.startDate>td))A(x.lastMove?'stall':'nomove',x.lastMove?'مفيش حركة من '+dys(sd)+' (آخر حركة '+fd(x.lastMove)+')':'ما اتسجّلش عليه أي حركة من '+dys(sd))}
+  if(!o.due)A('nodue','من غير ميعاد تسليم');
+  if(!clientOf(o))A('noclient','من غير عميل');
+  var tbc=x.rows.filter(function(c){return finOf(c.it)==='tbc'}).length,none=x.rows.filter(function(c){return finOf(c.it)==='none'}).length;
+  if(tbc)A('fin','التشطيب لسه ماتحددش في '+tbc+(tbc===1?' رسمة':' رسومات'));
+  else if(divOf(o)==='steel'&&x.rows.length&&none===x.rows.length)A('fin','كل الرسومات "بدون تشطيب" — اتأكد مش جلفنة');
+  if(x.t.prod<x.t.qty||!x.rows.length){if(x.matAvail==='reg')A('mat','الخامات مش متسجلة');else if(x.short.length)A('mat','خامات ناقصة ('+x.short.length+')'+(x.noDate?' من غير ميعاد وصول':''))}
+  if(!x.rows.length)A('noitems','مفيش رسومات في الأوردر');
+  var over=x.rows.filter(function(c){return c.prod>c.qty||c.deliv>c.qty}),dnp=x.rows.filter(function(c){return c.deliv>c.prod});
+  if(over.length)A('over','أكتر من المطلوب: '+over.map(function(c){return c.it.name+' (+'+fq(Math.max(c.prod,c.deliv)-c.qty)+')'}).join('، '));
+  if(dnp.length)A('norec','اتسلّم أكتر من اللي اتسجّل إنتاجه ('+dnp.length+(dnp.length===1?' رسمة)':' رسومات)'));
+  return a;
+}
+function attnScore(x){var s=x.late*10000;x.attn.forEach(function(r){s+=attLv(r[0])===1?100:1});return s}
 function byNo(a,b){var x=parseFloat(a.no),y=parseFloat(b.no);if(!isNaN(x)&&!isNaN(y)&&x!==y)return x-y;return String(a.no||'').localeCompare(String(b.no||''),undefined,{numeric:true})||String(a.id).localeCompare(String(b.id))}
 function openList(){return V.list.filter(function(x){return !x.closed})}
 
@@ -614,7 +649,7 @@ function vDashboard(){
   ];
 }
 function vOrders(){
-  var chips=[['open','المفتوحة'],['late','المتأخرة'],['pri','⭐ الأولوية'],['hold','الموقوفة'],['ready','جاهزة للتسليم'],['done','✓ اتسلّم بالكامل'],['all','الكل']];
+  var chips=[['open','المفتوحة'],['late','المتأخرة'],['attn','⚠ محتاج متابعة'],['pri','⭐ الأولوية'],['hold','الموقوفة'],['ready','جاهزة للتسليم'],['done','✓ اتسلّم بالكامل'],['all','الكل']];
   var q=S.q.trim().toLowerCase();
   var list=V.list.filter(function(x){
     if(S.stage&&x.st!==S.stage)return false;
@@ -800,13 +835,50 @@ function confirmBtn(label,fn,cls){
   }},label);return b;
 }
 
+/* ---- needs attention ---- */
+function vAttention(){
+  var pool=V.list.filter(function(x){return x.attn.length&&(S.dv==='all'||divOf(x.o)===S.dv)});
+  var ak=S.ak||'all',list=pool.filter(function(x){return ak==='all'||(ak==='urgent'?isUrgent(x):x.attn.some(function(r){return r[0]===ak}))});
+  list.sort(function(a,b){return attnScore(b)-attnScore(a)||byNo(a.o,b.o)});
+  var cnt=function(k){return pool.filter(function(x){return x.attn.some(function(r){return r[0]===k})}).length};
+  var msg=h('span',{class:'small-t'});
+  var bar=h('div',{class:'bar'},
+    h('span',{class:'small-t'},'القسم:'),[['all','الكل'],['steel','حديد'],['bracket','BRACKET']].map(function(c){return h('button',{class:'chip',type:'button','aria-pressed':String(S.dv===c[0]),onclick:function(){S.dv=c[0];render()}},c[1])}),h('span',{class:'small-t'},'|'),
+    [['all','الكل',pool.length],['urgent','🔴 عاجل',pool.filter(isUrgent).length]].concat(ATT.map(function(a){return [a[0],a[1],cnt(a[0])]})).filter(function(c){return c[0]==='all'||c[2]}).map(function(c){
+      return h('button',{class:'chip',type:'button','aria-pressed':String(ak===c[0]),onclick:function(){S.ak=c[0];render()}},c[1]+' ('+c[2]+')')}),
+    h('span',{class:'sp'}),msg,
+    h('button',{class:'btn',type:'button',onclick:function(){copyText(attnText(list),msg)}},'نسخ كنص (واتساب / إيميل)'));
+  var note=h('div',{class:'small-t'},'الأوردرات المفتوحة اللي محتاجة قرار أو بيانات. عاجل = متأخر، موقوف، أكتر من المطلوب، أو بدأ ووقف (مفيش إنتاج ولا جلفنة ولا فحص ولا تسليم متسجّل من '+STALL_DAYS+' أيام أو أكتر). كل ده محسوب من الحركات، ومفيش حاجة بتتغيّر لوحدها. اضغط على الأوردر لتفاصيله، أو "✎ كمّل البيانات" لتعديله.');
+  if(!list.length)return [bar,note,empty('مفيش أوردرات محتاجة متابعة هنا','ممتاز.')];
+  function rowOf(x){var o=x.o;return row([
+    h('div',null,h('div',{class:'no'},o.no,' ',dTag(o)),priFlag(o)),
+    h('div',null,h('div',{class:'cust'},pj(o)||'—'),o.site&&o.title?h('div',{class:'small-t'},o.title):null),
+    clientOf(o)?h('span',{class:'ctag'},clientOf(o)):'—',
+    pill(x.st),
+    h('span',{class:'num'},x.lastMove?fd(x.lastMove):'—'),
+    h('span',{class:'num'},fd(o.due)),
+    h('div',null,x.attn.map(function(r){var a=ATT.filter(function(z){return z[0]===r[0]})[0];return h('div',null,flag(r[1],a?a[2]:'soon'))})),
+    h('button',{class:'btn small',type:'button',onclick:function(e){e.stopPropagation();openOrder(o.id)}},'✎ كمّل البيانات')
+  ],'click'+(x.late?' late':''),function(){openDetail(o.id)})}
+  var HD=['الأوردر','اسم المشروع','العميل','الحالة','آخر حركة','التسليم المطلوب','محتاج إيه',''];
+  var u=list.filter(isUrgent),r2=list.filter(function(x){return !isUrgent(x)});
+  return [bar,note,
+    u.length?[h('h2',{class:'sec'},'🔴 عاجل ('+u.length+')'),tbl(HD,u.map(rowOf),1000)]:null,
+    r2.length?[h('h2',{class:'sec'},'🟠 بيانات ناقصة أو لسه ما بدأش ('+r2.length+')'),tbl(HD,r2.map(rowOf),1000)]:null];
+}
+function attnText(list){
+  var L=['METAPLEX STEEL — أوردرات محتاجة متابعة — '+fd(today()),''];
+  list.forEach(function(x){L.push((isUrgent(x)?'🔴 ':'• ')+x.o.no+' · '+(pj(x.o)||'')+(clientOf(x.o)?' ('+clientOf(x.o)+')':'')+' — '+ST[x.st]);x.attn.forEach(function(r){L.push('   - '+r[1])})});
+  L.push('','الإجمالي: '+list.length+' أوردر');return L.join('\n');
+}
+
 /* ---- tracking sheet (the main shared sheet) ---- */
 /* status filters (computed from the movements, nothing stored) */
-var TFS=[['open','المفتوحة'],['late','المتأخرة'],['pri','⭐ الأولوية'],['done','✓ اتسلّم بالكامل'],['all','الكل']];
+var TFS=[['open','المفتوحة'],['late','المتأخرة'],['attn','⚠ محتاج متابعة'],['pri','⭐ الأولوية'],['done','✓ اتسلّم بالكامل'],['all','الكل']];
 function stMatch(x,f){
   if(f==='all')return true;if(x.st==='cancel')return false;
   if(f==='open')return !x.closed;if(f==='late')return !!x.late;if(f==='pri')return !x.closed&&isPri(x.o);
-  if(f==='done')return x.st==='done';
+  if(f==='done')return x.st==='done';if(f==='attn')return !!(x.attn&&isUrgent(x));
   if(f==='hold')return x.st==='hold';if(f==='ready')return x.t.ready>0;return true;
 }
 function vTracking(){
@@ -1794,7 +1866,7 @@ function vEntry(){
 function vEntryReg(){}
 
 /* ---------- render ---------- */
-var VIEWS={entry:vEntry,files:vFiles,tracking:vTracking,purchase:vPurchase,dashboard:vDashboard,orders:vOrders,production:function(){return stageSection('prod')},schedule:vSchedule,materials:vMaterials,store:vStore,galvanizing:vGalv,
+var VIEWS={attention:vAttention,entry:vEntry,files:vFiles,tracking:vTracking,purchase:vPurchase,dashboard:vDashboard,orders:vOrders,production:function(){return stageSection('prod')},schedule:vSchedule,materials:vMaterials,store:vStore,galvanizing:vGalv,
   packing:function(){return stageSection('pack')},quality:vQuality,delivery:vDelivery,reports:vReports};
 function topScroll(){
   var tb=$('tabs'),th=(tb&&getComputedStyle(tb).position==='sticky')?tb.offsetHeight:0;document.documentElement.style.setProperty('--tabh',th+'px');
@@ -2642,6 +2714,7 @@ Object.assign(DICT,{"متغطي":"covered"});
 Object.assign(DICT,{"مخزن الحديد": "Steel store", "مخزن BRACKET": "BRACKET store", "المخزنين": "both stores", "المخزن:": "Store:", "المخزن (القسم)": "Store (division)", "خامات في": "Materials in", "كل قسم ليه مخزنه وخاماته، وأوردرات القسم بتحجز من مخزنه بس.": "Each division has its own store and materials; its orders reserve from its own store only.", "وارد ل": "Stock in to ", "✎ صحّح الرصيد": "✎ Fix balance", "حجز من": "Reserve from"});
 Object.assign(DICT,{"زوّد كمية في ": "Add quantity to ", "صحّح الرصيد في ": "Fix balance in ", "الكمية اللي وصلت": "Quantity received", "تاريخ الوصول": "Date received", "كمية جديدة دخلت": "New quantity in", "تصحيح رصيد": "Balance fix", "العدد اللي لقيته فعلًا في المخزن (من غير المحجوز للأوردرات)": "Actual count in store (excluding reserved)", "اكتب الكمية اللي وصلت.": "Enter the quantity received.", "اكتب العدد اللي لقيته فعلًا.": "Enter the actual count.", "لما توصل كمية جديدة للمخزن (من المورد مثلًا)": "When new stock arrives (e.g. from a supplier)", "لو عدّيت الخامة ولقيت الرقم مختلف عن السيستم": "If your physical count differs from the system", "كل اللي دخل وخرج من الخامة دي": "Everything in and out for this material"});
 Object.assign(DICT,{"المخزن": "Store", "في المخزن": "In store", "مطلوب للأوردرات": "Needed by orders", "متوفر للأوردرات": "Covered for orders", "ناقص في الأوردرات": "Short in orders", "بعد المخزن": "After store", "حجز لأوردر": "Reserve for order", "حجز من المخزن": "Reserve from store", "من المخزن": "From store", "➕ زوّد كمية": "➕ Add quantity", "✎ صحّح الرصيد": "✎ Fix balance", "📋 السجل": "📋 History", "+ خامة للمخزن": "+ Store material", "خامة جديدة للمخزن": "New store material", "الرصيد الموجود دلوقتي": "Quantity on hand now", "وارد للمخزن": "Stock in", "الكمية الواردة": "Quantity in", "تاريخ الوارد": "Date in", "حفظ وروح للحجز": "Save and reserve", "جرد المخزن": "Store count", "الموجود فعلًا (من غير المحجوز للأوردرات)": "Actual on hand (excluding reserved)", "حركة المخزن": "Store moves", "رصيد أول": "Opening balance", "فك حجز": "Unreserve", "رجوع للمخزن": "Returned to store", "جرد / تسوية": "Count / adjustment", "حفظ الحجز": "Save reservation", "محجوز من المخزن": "Reserved from store", "منه من المخزن": "Of which from store", "كمّل الناقص": "Fill shortage", "ممكن تحجز منها": "Can reserve", "محتاج شراء": "Need to buy", "موجود في المخزن": "In stock", "خامات في الشيت": "Materials", "ممكن تحجز منها دلوقتي": "Can reserve now", "المخزن فاضي": "Store is empty", "ناقص — محتاج شراء": "Short — need to buy", "المخزن يكفي — احجز": "Store covers it — reserve", "المخزن يكفي جزء": "Store covers part", "الأوردرات مكتملة": "Orders covered", "مش مطلوبة دلوقتي": "Not needed now", "ناقص في:": "Short in:", "يفضل": "left", "هيتحجز": "Will reserve", "هيرجع للمخزن": "Will return to store", "هيفضل في المخزن": "Left in store", "دور بالكود أو اسم الخامة": "Search code or material name", "مفيش حركة لسه": "No moves yet", "مسح أوردر": "Order deleted", "مسح خامة من أوردر": "Material removed from order", "المخزن مش مكفي. المتاح": "Not enough in store. Available"});
+Object.assign(DICT,{"⚠ محتاج متابعة": "⚠ Needs attention", "🔴 عاجل": "🔴 Urgent", "عاجل": "Urgent", "وقف بعد ما بدأ": "Stalled after start", "أكتر من المطلوب": "More than ordered", "لسه ما بدأش": "Not started yet", "من غير ميعاد تسليم": "No due date", "من غير عميل": "No client", "التشطيب مش محدد": "Finish not set", "مفيش رسومات": "No drawings", "تسليم من غير إنتاج متسجّل": "Delivered without recorded production", "آخر حركة": "Last movement", "محتاج إيه": "What is needed", "✎ كمّل البيانات": "✎ Complete the data", "🟠 بيانات ناقصة أو لسه ما بدأش": "🟠 Missing data or not started", "مفيش حركة من": "No movement for", "ما اتسجّلش عليه أي حركة من": "No movement recorded for", "التشطيب لسه ماتحددش في": "Finish not decided on", "كل الرسومات \"بدون تشطيب\" — اتأكد مش جلفنة": "All drawings \"no finish\" — check it is not galvanized", "مفيش رسومات في الأوردر": "No drawings in the order", "أكتر من المطلوب:": "More than ordered:", "اتسلّم أكتر من اللي اتسجّل إنتاجه": "Delivered more than recorded production", "من غير ميعاد وصول": "with no arrival date", "مفيش أوردرات محتاجة متابعة هنا": "No orders need attention here", "أوردرات محتاجة متابعة": "Orders needing attention", "الأوردرات المفتوحة اللي محتاجة قرار أو بيانات. عاجل = متأخر، موقوف، أكتر من المطلوب، أو بدأ ووقف (مفيش إنتاج ولا جلفنة ولا فحص ولا تسليم متسجّل من": "Open orders that need a decision or data. Urgent = late, on hold, more than ordered, or started then stalled (no production, galvanizing, QC or delivery recorded for", "أيام أو أكتر). كل ده محسوب من الحركات، ومفيش حاجة بتتغيّر لوحدها. اضغط على الأوردر لتفاصيله، أو \"✎ كمّل البيانات\" لتعديله.": "days or more). All of this is computed from the movements; nothing changes by itself. Click an order for details, or \"✎ Complete the data\" to edit it."});
 var LET=/[ء-ي]/,AR=/[؀-ۿ]/;
 var keys=Object.keys(DICT).sort(function(a,b){return b.length-a.length});
 function esc(s){return s.replace(/[.*+?^${}()|[\]\\\/]/g,'\\$&')}
