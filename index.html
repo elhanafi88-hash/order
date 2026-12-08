@@ -397,11 +397,15 @@ function clientMatch(o,v){if(v==='all')return true;var c=clientOf(o);return v===
 function groupByClient(list){var order=[],g={};list.forEach(function(x){var c=clientOf(x.o)||NOCLIENT;if(!g[c]){g[c]=[];order.push(c)}g[c].push(x)});
   order.sort(function(a,b){var pa=g[a].some(function(x){return isPri(x.o)}),pb=g[b].some(function(x){return isPri(x.o)});return (pa===pb?0:(pa?-1:1))||(a===NOCLIENT?1:0)-(b===NOCLIENT?1:0)||a.localeCompare(b)});
   return order.map(function(c){return {c:c,list:g[c]}})}
+/* order numbers compare without case or extra spaces, so '3104' and ' 3104 ' are the same order */
+function normNo(v){return String(v==null?'':v).replace(/\s+/g,' ').trim().toUpperCase()}
 function ordLabel(o){return (o.no||'')+' · '+(pj(o)||'')}
 
 /* ---------- storage ---------- */
 function lsLoad(){try{var j=JSON.parse(localStorage.getItem('mx-steel-v1')||'null')||window.MX_SEED||{};COLS.forEach(function(c){D[c]=j[c]||[]})}catch(e){}}
-function lsSave(){try{localStorage.setItem('mx-steel-v1',JSON.stringify(D))}catch(e){}}
+function lsSave(){try{localStorage.setItem('mx-steel-v1',JSON.stringify(D))}catch(e){console.error(e);notice('⚠ التعديل ما اتحفظش: مساحة المتصفح خلصت أو التخزين مقفول. خد نسخة احتياطية من زرار 💾 دلوقتي وماتقفلش الصفحة.')}}
+/* another tab of this browser saved: reload its data, so this tab does not write an old copy over it */
+window.addEventListener('storage',function(e){if(!usingDb&&e.key==='mx-steel-v1'&&e.newValue){lsLoad();sched()}});
 function enq(fn){chain=chain.then(fn).catch(function(e){notice('تعذر الحفظ. جرّب تاني بعد شوية.');console.error(e)});return chain}
 function persist(col,o){
   var id=o.id,data=Object.assign({},o);delete data.id;
@@ -430,6 +434,13 @@ function agg(skip){
   D.deliv.forEach(function(r){if(r.id===skip)return;(r.lines||[]).forEach(function(l){g(r.orderId,l.itemId).deliv+=n(l.qty)})});
   return M;
 }
+/* hard limit for a delivery line: total delivered may not pass the ordered qty or what was produced. prior = qty this line had before an edit (an edit that does not add more is always allowed) */
+function delivBlock(c,q,prodExtra,prior){
+  var after=c.deliv+q,prodT=c.prod+(prodExtra||0);if(!(q>0)||q<=n(prior))return '';
+  if(after>c.qty)return c.it.name+': التسليم هيبقى '+fq(after)+' وده أكتر من كمية الأوردر ('+fq(c.qty)+'). أقصى تسليم دلوقتي '+fq(Math.max(0,c.qty-c.deliv))+'.';
+  if(after>prodT)return c.it.name+': مش ممكن تسلّم أكتر من اللي اتنتج. اتنتج '+fq(prodT)+' واتسلّم قبل كده '+fq(c.deliv)+'، يعني أقصى تسليم دلوقتي '+fq(Math.max(0,prodT-c.deliv))+'. سجّل الإنتاج الأول.';
+  return '';
+}
 function sumLines(ls,key){return (ls||[]).reduce(function(s,l){return s+n(l[key||'qty'])},0)}
 function dnOut(r){var rt2=0;(r.returns||[]).forEach(function(x){rt2+=sumLines(x.lines)});return Math.max(0,sumLines(r.lines)-rt2)}
 function calcOrder(o,M){
@@ -453,7 +464,7 @@ function calcOrder(o,M){
   });
   var st;
   if(o.status==='cancel')st='cancel';else if(o.status==='hold')st='hold';
-  else if(t.qty>0&&t.deliv>=t.qty)st='done';else if(t.deliv>0)st='part';else if(t.ready>0)st='ready';
+  else if(t.qty>0&&rows.every(function(c){return c.deliv>=c.qty}))st='done';/* every drawing delivered, not just the total: extra on one item must not hide a short one */else if(t.deliv>0)st='part';else if(t.ready>0)st='ready';
   else if(t.pack>0||t.pass>0)st='pack';else if(t.ret>0)st='back';else if(t.sent>0)st='galv';else if(t.prod>0)st='prod';else st='new';
   var closed=st==='done'||st==='cancel',td=today();
   var short=D.mats.filter(function(m){return m.orderId===o.id&&n(m.required)>n(m.received)});
@@ -1777,11 +1788,11 @@ function vEntry(){
   /* B. quantities */
   var qdate=h('input',{class:'in',id:'en-date',type:'date',value:today(),'aria-label':'التاريخ'}),dno=h('input',{class:'in',id:'en-dn',type:'text',placeholder:'اختياري','aria-label':'رقم إذن التسليم'});
   var qin={},prev=h('div',{class:'small-t',role:'status'}),msg=h('div',{class:'msg',role:'alert'});
-  function collect(){var pl=[],dl2=[],warn=[];x.rows.forEach(function(c){var v=qin[c.it.id],a=n(v.p.value),b=n(v.d.value),rem=Math.max(0,c.qty-c.prod),rd=Math.max(0,c.prod+a-c.out-c.deliv);
+  function collect(){var pl=[],dl2=[],warn=[],errs=[];x.rows.forEach(function(c){var v=qin[c.it.id],a=n(v.p.value),b=n(v.d.value),rem=Math.max(0,c.qty-c.prod),rd=Math.max(0,c.prod+a-c.out-c.deliv);
     if(a>0){pl.push({itemId:c.it.id,qty:a});if(a>rem)warn.push(c.it.name+': الإنتاج '+fq(a)+' أكتر من المتبقي '+fq(rem))}
-    if(b>0){dl2.push({itemId:c.it.id,qty:b});if(b>rd)warn.push(c.it.name+': التسليم '+fq(b)+' أكتر من الجاهز '+fq(rd))}});return {pl:pl,dl:dl2,warn:warn}}
+    if(b>0){dl2.push({itemId:c.it.id,qty:b});var be=delivBlock(c,b,a>0?a:0,0);if(be)errs.push(be+' (تقدر تكتب الإنتاج في نفس السطر)');else if(b>rd)warn.push(c.it.name+': التسليم '+fq(b)+' أكتر من الجاهز '+fq(rd))}});return {pl:pl,dl:dl2,warn:warn,errs:errs}}
   function upd(){var c=collect();msg.textContent='';prev.textContent=(c.pl.length||c.dl.length)?'هتسجّل: '+(c.pl.length?'إنتاج '+c.pl.map(function(l){return itemName(o.id,l.itemId)+' × '+fq(l.qty)}).join('، '):'')+(c.pl.length&&c.dl.length?' — ':'')+(c.dl.length?'تسليم '+c.dl.map(function(l){return itemName(o.id,l.itemId)+' × '+fq(l.qty)}).join('، '):''):'';
-    if(c.warn.length){msg.className='msg warn';msg.textContent='تنبيه: '+c.warn.join(' · ')}}
+    if(c.errs.length){msg.className='msg';msg.textContent=c.errs.join(' · ')}else if(c.warn.length){msg.className='msg warn';msg.textContent='تنبيه: '+c.warn.join(' · ')}}
   var warned=false;
   var qrows=x.rows.map(function(c){var a=numIn(),b=numIn();qin[c.it.id]={p:a,d:b};a.addEventListener('input',function(){warned=false;upd()});b.addEventListener('input',function(){warned=false;upd()});
     var rem=Math.max(0,c.qty-c.prod);
@@ -1789,6 +1800,7 @@ function vEntry(){
   var saveQ=h('button',{class:'btn primary',type:'button',onclick:function(){
     var c=collect();
     if(!c.pl.length&&!c.dl.length){msg.className='msg';msg.textContent='اكتب كمية في خانة واحدة على الأقل.';return}
+    if(c.errs.length){msg.className='msg';msg.textContent=c.errs.join(' · ');return}
     if(c.warn.length&&!warned){warned=true;saveQ.textContent='احفظ برغم التنبيه';return}
     var jobs=[],tt=new Date().toISOString();
     if(c.pl.length)jobs.push(persist('prod',{id:newId(),createdAt:tt,orderId:o.id,date:qdate.value||today(),by:'',notes:'',lines:c.pl}));
@@ -1987,8 +1999,16 @@ function openOrder(id){
     var no=f.no.value.trim(),its=items.map(itemFromRow).filter(function(i){return i.name&&i.qty>0});
     if(!no){err.textContent='اكتب رقم أمر الإنتاج.';return}
     if(!f.site.value.trim()&&!f.title.value.trim()){err.textContent='اكتب اسم المشروع.';return}
-    if(D.orders.some(function(x){return x.no===no&&(!o||x.id!==o.id)})){err.textContent='رقم الأوردر ده موجود قبل كده.';return}
+    if(D.orders.some(function(x){return normNo(x.no)===normNo(no)&&(!o||x.id!==o.id)})){err.textContent='رقم الأوردر ده موجود قبل كده.';return}
     if(!its.length){err.textContent='ضيف رسمة واحدة على الأقل بنوعها أو عنوانها وكميتها.';return}
+    if(o){/* a drawing that already has movements can't be dropped or cut below what was delivered: its records would vanish from every total */
+      var M0=agg(),mv=M0[o.id]||{},bad=[];
+      (o.items||[]).forEach(function(it){var a=mv[it.id];if(!a)return;var nw=its.filter(function(i){return i.id===it.id})[0];
+        var used=a.prod+a.pack+a.sent+a.ret+a.pass+a.fail+a.deliv;
+        if(!nw&&used>0)bad.push('الرسمة «'+it.name+'» عليها تسجيلات (إنتاج/جلفنة/تسليم)، ومش ممكن تتمسح أو تتساب كميتها فاضية. امسح تسجيلاتها الأول.');
+        else if(nw&&nw.qty<n(it.qty)&&nw.qty<a.deliv)bad.push('الرسمة «'+it.name+'»: الكمية الجديدة '+fq(nw.qty)+' أقل من اللي اتسلّم ('+fq(a.deliv)+').')});
+      if(bad.length){err.textContent=bad.join(' ');return}
+    }
     var warn=[],tb=its.filter(function(i){return i.finish==='tbc'}).length;
     if(!f.due.value)warn.push('مفيش تاريخ تسليم مطلوب (الأوردر مش هيبان متأخر أبدًا)');
     if(!f.client.value.trim())warn.push('مفيش عميل');
@@ -2279,7 +2299,7 @@ var pdfNew=[];
 function newOrderFromPdf(f){
   return f.arrayBuffer().then(parsePdo).then(function(r){
     if(!r.no){var e=new Error('no');e.scan=r.scan;throw e}
-    var id=(D.orders.filter(function(o){return String(o.no)===r.no})[0]||{}).id,isNew=!id;
+    var id=(D.orders.filter(function(o){return normNo(o.no)===normNo(r.no)})[0]||{}).id,isNew=!id;
     if(isNew){id='pdo'+r.no;
       return persist('orders',{id:id,no:r.no,division:S.impdv||'steel',title:r.title||('PDO '+r.no),site:projOf(r.title),owner:'',pdoDate:r.date,due:'',startDate:'',prodEnd:'',prodDays:'',galvDays:'',finDays:'',notes:r.items.length?'اتسجّل تلقائي من ملف PDF (الخامات والرسومات). راجع اسم المشروع والتشطيب.':'اتسجّل تلقائي من ملف PDF (الخامات بس). راجع اسم المشروع، وضيف الايتمات (الرسومات).',status:'active',createdAt:new Date().toISOString(),items:pdfItems(r.items,[])}).then(function(){return [r,id,isNew,r.items.length]});
     }
@@ -2295,7 +2315,7 @@ function newOrderFromPdf(f){
   }).catch(function(e){
     if(!e||e.message!=='no')return f.name+': معرفتش أقرا رقم الأوردر. تأكد إنه ملف PDO.';
     /* scanned PDF (no text layer): create nothing, tell the user to enter it by hand; PDO no. from the file name if it has one */
-    var fn=pdoNoFromName(f.name),ex=fn&&D.orders.some(function(o){return String(o.no)===fn});
+    var fn=pdoNoFromName(f.name),ex=fn&&D.orders.some(function(o){return normNo(o.no)===normNo(fn)});
     return f.name+': '+(e.scan?'الملف ده سكان (صورة) ومفيهوش نص السيستم يقدر يقراه':'معرفتش أقرا رقم الأوردر من جوه الملف')+(fn?' · رقم الأوردر من اسم الملف: '+fn:'')+(ex?'. الأوردر ده موجود في السيستم، راجع رسوماته وخاماته يدوي.':'. مااتعملش أوردر، سجّله يدوي من "+ أوردر جديد".');
   });
 }
@@ -2464,11 +2484,14 @@ function openRec(kind,rec,pre){
     var o=orderOf(os.value),errs=[],warn=[];
     if(!o){err.textContent='اختار الأوردر.';return}
     k.fields.forEach(function(d){if(d[3]&&!F[d[0]].value.trim())errs.push('اكتب '+d[1]+'.')});
-    var x=calcOrder(o,M),lines=[];
+    var x=calcOrder(o,M),lines=[],prior={};
+    if(rec&&rec.orderId===o.id)(rec.lines||[]).forEach(function(l){prior[l.itemId]=(prior[l.itemId]||0)+n(l.qty)});
     x.rows.forEach(function(c){
       if(k.gvOnly&&!c.gv)return;var v=vals[c.it.id]||{};
       if(k.mode===2){var pa=n(v.pass),fa=n(v.fail);if(pa>0||fa>0){lines.push({itemId:c.it.id,pass:pa,fail:fa});if(pa+fa>k.hint(c))warn.push(c.it.name+': أكتر من المتاح ('+fq(Math.max(0,k.hint(c)))+')')}}
-      else{var q=n(v.qty);if(q>0){lines.push({itemId:c.it.id,qty:q});if(q>k.hint(c))warn.push(c.it.name+': أكتر من المتاح ('+fq(Math.max(0,k.hint(c)))+')')}}
+      else{var q=n(v.qty);if(q>0){lines.push({itemId:c.it.id,qty:q});
+        var be=kind==='deliv'?delivBlock(c,q,0,prior[c.it.id]):'';
+        if(be)errs.push(be);else if(q>k.hint(c))warn.push(c.it.name+': أكتر من المتاح ('+fq(Math.max(0,k.hint(c)))+')')}}
     });
     if(!lines.length)errs.push('اكتب كمية لبند واحد على الأقل.');
     var fl=fileIn?[].slice.call(fileIn.files||[]):[];
@@ -2584,15 +2607,25 @@ function makeBackup(msg){
 function restoreBackup(file,msg){
   return file.text().then(function(t){var j=JSON.parse(t);if(!j||j.app!=='metaplex-steel'||!j.data)throw new Error('bad');return j}).then(function(j){
     var cnt={},files=j.files||{},have={};COLS.forEach(function(c){(D[c]||[]).forEach(function(r){have[c+'/'+r.id]=1})});
+    /* safety: skip records with no id, ids repeated inside the file, and an order whose number already exists under another id (plus its records), so a restore can never create a duplicate order */
+    var nos={},skipO={},skipped=0;D.orders.forEach(function(o){var k=normNo(o.no);if(k)nos[k]=o.id});
+    (j.data.orders||[]).forEach(function(o){if(!o||typeof o.id!=='string'||!o.id||have['orders/'+o.id])return;var k=normNo(o.no);if(k&&nos[k]&&nos[k]!==o.id){skipO[o.id]=1;return}if(k)nos[k]=o.id});
+    function take(c,r){
+      if(!r||typeof r.id!=='string'||!r.id){skipped++;return false}
+      var key=c+'/'+r.id;if(have[key])return false;
+      if(skipO[c==='orders'?r.id:r.orderId]){skipped++;return false}
+      have[key]=1;return true;
+    }
     var jobs=Promise.resolve(),added=0,nf=0;
-    COLS.forEach(function(c){if(c==='docs')return;(j.data[c]||[]).forEach(function(r){if(have[c+'/'+r.id])return;cnt[c]=(cnt[c]||0)+1;added++;jobs=jobs.then(function(){return persist(c,r)})})});
-    (j.data.docs||[]).forEach(function(d){if(have['docs/'+d.id])return;jobs=jobs.then(function(){
+    COLS.forEach(function(c){if(c==='docs')return;(j.data[c]||[]).forEach(function(r){if(!take(c,r))return;cnt[c]=(cnt[c]||0)+1;added++;jobs=jobs.then(function(){return persist(c,r)})})});
+    (j.data.docs||[]).forEach(function(d){if(!take('docs',d))return;jobs=jobs.then(function(){
       var f=files[d.assetId];if(!f||!as)return persist('docs',d).then(function(){added++});
       var bin=atob(f.data),u=new Uint8Array(bin.length);for(var i=0;i<bin.length;i++)u[i]=bin.charCodeAt(i);
       return as.upload(new Blob([u],{type:f.type||d.type||''}),{type:f.type||d.type||''}).then(function(r){var nd=Object.assign({},d,{assetId:r.id});D.docs.push(nd);nf++;added++;return persist('docs',nd)});
     })});
     if(msg)msg.textContent='جاري الاسترجاع...';
-    return jobs.then(function(){if(msg)msg.textContent=added?'✓ اترجع '+added+' سجل'+(nf?' و'+nf+' ملف':'')+'. البيانات اللي كانت موجودة فضلت زي ما هي.':'كل اللي في النسخة موجود أصلًا. مفيش حاجة اتغيرت.';render()});
+    var sk=skipped?' اتساب '+skipped+' سجل (رقم أوردر موجود قبل كده تحت سجل تاني، أو سجل من غير رقم).':'';
+    return jobs.then(function(){if(msg)msg.textContent=(added?'✓ اترجع '+added+' سجل'+(nf?' و'+nf+' ملف':'')+'. البيانات اللي كانت موجودة فضلت زي ما هي.':'كل اللي في النسخة موجود أصلًا. مفيش حاجة اتغيرت.')+sk;render()});
   }).catch(function(){if(msg)msg.textContent='الملف ده مش نسخة احتياطية من السيستم ده.'});
 }
 function openBackup(){
