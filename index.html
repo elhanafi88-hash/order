@@ -397,6 +397,8 @@ function clientMatch(o,v){if(v==='all')return true;var c=clientOf(o);return v===
 function groupByClient(list){var order=[],g={};list.forEach(function(x){var c=clientOf(x.o)||NOCLIENT;if(!g[c]){g[c]=[];order.push(c)}g[c].push(x)});
   order.sort(function(a,b){var pa=g[a].some(function(x){return isPri(x.o)}),pb=g[b].some(function(x){return isPri(x.o)});return (pa===pb?0:(pa?-1:1))||(a===NOCLIENT?1:0)-(b===NOCLIENT?1:0)||a.localeCompare(b)});
   return order.map(function(c){return {c:c,list:g[c]}})}
+/* order numbers compare without case or extra spaces, so '3104' and ' 3104 ' are the same order */
+function normNo(v){return String(v==null?'':v).replace(/\s+/g,' ').trim().toUpperCase()}
 function ordLabel(o){return (o.no||'')+' · '+(pj(o)||'')}
 
 /* ---------- storage ---------- */
@@ -1911,8 +1913,16 @@ function openOrder(id){
     var no=f.no.value.trim(),its=items.map(itemFromRow).filter(function(i){return i.name&&i.qty>0});
     if(!no){err.textContent='اكتب رقم أمر الإنتاج.';return}
     if(!f.site.value.trim()&&!f.title.value.trim()){err.textContent='اكتب اسم المشروع.';return}
-    if(D.orders.some(function(x){return x.no===no&&(!o||x.id!==o.id)})){err.textContent='رقم الأوردر ده موجود قبل كده.';return}
+    if(D.orders.some(function(x){return normNo(x.no)===normNo(no)&&(!o||x.id!==o.id)})){err.textContent='رقم الأوردر ده موجود قبل كده.';return}
     if(!its.length){err.textContent='ضيف رسمة واحدة على الأقل بنوعها أو عنوانها وكميتها.';return}
+    if(o){/* a drawing that already has movements can't be dropped or cut below what was delivered: its records would vanish from every total */
+      var M0=agg(),mv=M0[o.id]||{},bad=[];
+      (o.items||[]).forEach(function(it){var a=mv[it.id];if(!a)return;var nw=its.filter(function(i){return i.id===it.id})[0];
+        var used=a.prod+a.pack+a.sent+a.ret+a.pass+a.fail+a.deliv;
+        if(!nw&&used>0)bad.push('الرسمة «'+it.name+'» عليها تسجيلات (إنتاج/جلفنة/تسليم)، ومش ممكن تتمسح أو تتساب كميتها فاضية. امسح تسجيلاتها الأول.');
+        else if(nw&&nw.qty<n(it.qty)&&nw.qty<a.deliv)bad.push('الرسمة «'+it.name+'»: الكمية الجديدة '+fq(nw.qty)+' أقل من اللي اتسلّم ('+fq(a.deliv)+').')});
+      if(bad.length){err.textContent=bad.join(' ');return}
+    }
     var ob=o?Object.assign({},o):{id:newId(),createdAt:new Date().toISOString()};
     ob.no=no;ob.pdoDate=f.pdate.value;ob.title=f.title.value.trim();ob.site=f.site.value.trim();ob.owner=f.owner.value.trim();ob.due=f.due.value;ob.notes=f.notes.value.trim();
     ob.startDate=f.start.value;ob.prodEnd=f.pe.value;ob.galvDays=f.gd.value===''?'':n(f.gd.value);ob.finDays=f.fdd.value===''?'':n(f.fdd.value);
@@ -2198,7 +2208,7 @@ var pdfNew=[];
 function newOrderFromPdf(f){
   return f.arrayBuffer().then(parsePdo).then(function(r){
     if(!r.no){var e=new Error('no');e.scan=r.scan;throw e}
-    var id=(D.orders.filter(function(o){return String(o.no)===r.no})[0]||{}).id,isNew=!id;
+    var id=(D.orders.filter(function(o){return normNo(o.no)===normNo(r.no)})[0]||{}).id,isNew=!id;
     if(isNew){id='pdo'+r.no;
       return persist('orders',{id:id,no:r.no,division:S.impdv||'steel',title:r.title||('PDO '+r.no),site:projOf(r.title),owner:'',pdoDate:r.date,due:'',startDate:'',prodEnd:'',prodDays:'',galvDays:'',finDays:'',notes:r.items.length?'اتسجّل تلقائي من ملف PDF (الخامات والرسومات). راجع اسم المشروع والتشطيب.':'اتسجّل تلقائي من ملف PDF (الخامات بس). راجع اسم المشروع، وضيف الايتمات (الرسومات).',status:'active',createdAt:new Date().toISOString(),items:pdfItems(r.items,[])}).then(function(){return [r,id,isNew,r.items.length]});
     }
@@ -2214,7 +2224,7 @@ function newOrderFromPdf(f){
   }).catch(function(e){
     if(!e||e.message!=='no')return f.name+': معرفتش أقرا رقم الأوردر. تأكد إنه ملف PDO.';
     /* scanned PDF (no text layer): create nothing, tell the user to enter it by hand; PDO no. from the file name if it has one */
-    var fn=pdoNoFromName(f.name),ex=fn&&D.orders.some(function(o){return String(o.no)===fn});
+    var fn=pdoNoFromName(f.name),ex=fn&&D.orders.some(function(o){return normNo(o.no)===normNo(fn)});
     return f.name+': '+(e.scan?'الملف ده سكان (صورة) ومفيهوش نص السيستم يقدر يقراه':'معرفتش أقرا رقم الأوردر من جوه الملف')+(fn?' · رقم الأوردر من اسم الملف: '+fn:'')+(ex?'. الأوردر ده موجود في السيستم، راجع رسوماته وخاماته يدوي.':'. مااتعملش أوردر، سجّله يدوي من "+ أوردر جديد".');
   });
 }
