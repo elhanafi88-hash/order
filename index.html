@@ -2133,7 +2133,7 @@ function pdoPage(P){
   });
 }
 function parsePdo(buf){
-  return loadPdfjs().then(function(L){return L.getDocument({data:new Uint8Array(buf.slice(0))}).promise}).then(pdoLines).then(function(ls){
+  return loadPdfjs().then(function(L){return L.getDocument({data:new Uint8Array(buf.slice(0)),isEvalSupported:false}).promise}).then(pdoLines).then(function(ls){
     var r={no:'',date:'',title:'',mats:[],items:[],scan:false},inRaw=false,done=false,cand=[],cov=0;
     ls.forEach(function(l){
       var m;
@@ -2231,7 +2231,7 @@ function viewDoc(d,backId){
     }
     if(/^text\/|json/.test(ty)){info.textContent='';stage.appendChild(h('pre',{style:'white-space:pre-wrap'},new TextDecoder().decode(buf)));return}
     if(ty==='application/pdf'){
-      return loadPdfjs().then(function(L){return L.getDocument({data:buf}).promise}).then(function(pdf){
+      return loadPdfjs().then(function(L){return L.getDocument({data:buf,isEvalSupported:false}).promise}).then(function(pdf){
         var scale=0,N=pdf.numPages,wraps=[],dpr=window.devicePixelRatio>1?1.5:1,io=null,ver=0;
         var lab=h('span',{class:'small-t'},N+' صفحة'),
             zo=h('button',{class:'btn small',type:'button','aria-label':'تصغير'},'−'),zi=h('button',{class:'btn small',type:'button','aria-label':'تكبير'},'+'),fit=h('button',{class:'btn small',type:'button','aria-label':'ملء العرض'},'↔');
