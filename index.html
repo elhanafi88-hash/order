@@ -333,7 +333,7 @@ var COLS=['orders','mats','prod','galv','qc','deliv','docs','settings','stock'];
 var D={};COLS.forEach(function(c){D[c]=[]});
 var S={tab:'tracking',tc:'all',oc:'all',tm:'all',th:'all',dv:'all',en:'',enMsg:'',tf:'open',tq:'',pf:'all',q:'',f:'open',stage:'',rep:'prod',from:'',to:'',mf:'all',sf:'all',sq:''};
 var db=null,as=null,usingDb=false,dl=null,chain=Promise.resolve(),rt=0,V={list:[],by:{},M:{}};
-var TABS=[['tracking','شيت المتابعة'],['entry','✎ إدخال بيانات'],['orders','الأوردرات'],['schedule','جدول الإنتاج'],['materials','شيت الخامات'],['store','المخزن'],['purchase','طلبات الشراء'],['galvanizing','إرسال للجلفنة (DN)'],['delivery','التسليم'],['files','الملفات'],['reports','التقارير']];
+var TABS=[['tracking','شيت المتابعة'],['attention','⚠ محتاج متابعة'],['entry','✎ إدخال بيانات'],['orders','الأوردرات'],['schedule','جدول الإنتاج'],['materials','شيت الخامات'],['store','المخزن'],['purchase','طلبات الشراء'],['galvanizing','إرسال للجلفنة (DN)'],['delivery','التسليم'],['files','الملفات'],['reports','التقارير']];
 var ST={new:'جديد',prod:'قيد الإنتاج',galv:'عند الجلفنة',back:'راجع من الجلفنة',pack:'تنظيف وتغليف وفحص',ready:'جاهز للتسليم',part:'تسليم جزئي',done:'تم التسليم',hold:'موقوف',cancel:'ملغي'};
 var $=function(id){return document.getElementById(id)};
 
@@ -377,7 +377,7 @@ function dTag(o){return o?h('span',{class:'dtag '+(isBr(o)?'br':'st')},isBr(o)?'
 function dName(o){return o?(isBr(o)?'BRACKET':'حديد'):''}
 function dOk(o){return S.dv==='all'||!o||divOf(o)===S.dv}
 function dSuf(o){return isBr(o)?' BRK':''}
-var FIN=[['galv','جلفنة'],['powder','بودر كوتنج'],['epoxy','طلاء إيبوكسي'],['paint','دهان'],['none','بدون تشطيب']];
+var FIN=[['galv','جلفنة'],['powder','بودر كوتنج'],['epoxy','طلاء إيبوكسي'],['paint','دهان'],['none','بدون تشطيب'],['tbc','لسه ماتحددش']];
 function finOf(it){return it.finish||(it.galv===false?'none':'galv')}
 function finLabel(k){var f=FIN.filter(function(x){return x[0]===k})[0];return f?f[1]:k}
 function orderOf(id){return V.by[id]?V.by[id].o:null}
@@ -397,11 +397,15 @@ function clientMatch(o,v){if(v==='all')return true;var c=clientOf(o);return v===
 function groupByClient(list){var order=[],g={};list.forEach(function(x){var c=clientOf(x.o)||NOCLIENT;if(!g[c]){g[c]=[];order.push(c)}g[c].push(x)});
   order.sort(function(a,b){var pa=g[a].some(function(x){return isPri(x.o)}),pb=g[b].some(function(x){return isPri(x.o)});return (pa===pb?0:(pa?-1:1))||(a===NOCLIENT?1:0)-(b===NOCLIENT?1:0)||a.localeCompare(b)});
   return order.map(function(c){return {c:c,list:g[c]}})}
+/* order numbers compare without case or extra spaces, so '3104' and ' 3104 ' are the same order */
+function normNo(v){return String(v==null?'':v).replace(/\s+/g,' ').trim().toUpperCase()}
 function ordLabel(o){return (o.no||'')+' · '+(pj(o)||'')}
 
 /* ---------- storage ---------- */
 function lsLoad(){try{var j=JSON.parse(localStorage.getItem('mx-steel-v1')||'null')||window.MX_SEED||{};COLS.forEach(function(c){D[c]=j[c]||[]})}catch(e){}}
-function lsSave(){try{localStorage.setItem('mx-steel-v1',JSON.stringify(D))}catch(e){}}
+function lsSave(){try{localStorage.setItem('mx-steel-v1',JSON.stringify(D))}catch(e){console.error(e);notice('⚠ التعديل ما اتحفظش: مساحة المتصفح خلصت أو التخزين مقفول. خد نسخة احتياطية من زرار 💾 دلوقتي وماتقفلش الصفحة.')}}
+/* another tab of this browser saved: reload its data, so this tab does not write an old copy over it */
+window.addEventListener('storage',function(e){if(!usingDb&&e.key==='mx-steel-v1'&&e.newValue){lsLoad();sched()}});
 function enq(fn){chain=chain.then(fn).catch(function(e){notice('تعذر الحفظ. جرّب تاني بعد شوية.');console.error(e)});return chain}
 function persist(col,o){
   var id=o.id,data=Object.assign({},o);delete data.id;
@@ -430,6 +434,13 @@ function agg(skip){
   D.deliv.forEach(function(r){if(r.id===skip)return;(r.lines||[]).forEach(function(l){g(r.orderId,l.itemId).deliv+=n(l.qty)})});
   return M;
 }
+/* hard limit for a delivery line: total delivered may not pass the ordered qty or what was produced. prior = qty this line had before an edit (an edit that does not add more is always allowed) */
+function delivBlock(c,q,prodExtra,prior){
+  var after=c.deliv+q,prodT=c.prod+(prodExtra||0);if(!(q>0)||q<=n(prior))return '';
+  if(after>c.qty)return c.it.name+': التسليم هيبقى '+fq(after)+' وده أكتر من كمية الأوردر ('+fq(c.qty)+'). أقصى تسليم دلوقتي '+fq(Math.max(0,c.qty-c.deliv))+'.';
+  if(after>prodT)return c.it.name+': مش ممكن تسلّم أكتر من اللي اتنتج. اتنتج '+fq(prodT)+' واتسلّم قبل كده '+fq(c.deliv)+'، يعني أقصى تسليم دلوقتي '+fq(Math.max(0,prodT-c.deliv))+'. سجّل الإنتاج الأول.';
+  return '';
+}
 function sumLines(ls,key){return (ls||[]).reduce(function(s,l){return s+n(l[key||'qty'])},0)}
 function dnOut(r){var rt2=0;(r.returns||[]).forEach(function(x){rt2+=sumLines(x.lines)});return Math.max(0,sumLines(r.lines)-rt2)}
 function calcOrder(o,M){
@@ -453,7 +464,7 @@ function calcOrder(o,M){
   });
   var st;
   if(o.status==='cancel')st='cancel';else if(o.status==='hold')st='hold';
-  else if(t.qty>0&&t.deliv>=t.qty)st='done';else if(t.deliv>0)st='part';else if(t.ready>0)st='ready';
+  else if(t.qty>0&&rows.every(function(c){return c.deliv>=c.qty}))st='done';/* every drawing delivered, not just the total: extra on one item must not hide a short one */else if(t.deliv>0)st='part';else if(t.ready>0)st='ready';
   else if(t.pack>0||t.pass>0)st='pack';else if(t.ret>0)st='back';else if(t.sent>0)st='galv';else if(t.prod>0)st='prod';else st='new';
   var closed=st==='done'||st==='cancel',td=today();
   var short=D.mats.filter(function(m){return m.orderId===o.id&&n(m.required)>n(m.received)});
@@ -493,7 +504,42 @@ function compute(){
   V.M=agg();V.by={};V.list=D.orders.map(function(o){var x=calcOrder(o,V.M);V.by[o.id]=x;return x});
   D.orders.slice().sort(byNo).forEach(function(o,i){V.by[o.id].ci=i%10});
   V.list.sort(function(a,b){return byPri(a.o,b.o)||byNo(a.o,b.o)});
+  var lm=lastMoves();V.list.forEach(function(x){x.lastMove=lm[x.o.id]||'';x.attn=attnOf(x)});
 }
+/* ---------- needs attention (computed at render time, nothing stored) ---------- */
+var STALL_DAYS=7;
+/* [key, chip label, flag colour, 1 = urgent / 2 = missing data or not started] */
+var ATT=[['late','متأخر','late',1],['hold','موقوف','late',1],['stall','وقف بعد ما بدأ','soon',1],['over','أكتر من المطلوب','late',1],
+  ['nomove','لسه ما بدأش','soon',2],['nodue','من غير ميعاد تسليم','soon',2],['noclient','من غير عميل','soon',2],['fin','التشطيب مش محدد','soon',2],['mat','الخامات','soon',2],['noitems','مفيش رسومات','soon',2],['norec','تسليم من غير إنتاج متسجّل','soon',2]];
+function attLv(k){var a=ATT.filter(function(z){return z[0]===k})[0];return a?a[3]:2}
+function isUrgent(x){return x.attn.some(function(r){return attLv(r[0])===1})}
+function lastMoves(){
+  var m={};function k(id,d){if(d&&(!m[id]||d>m[id]))m[id]=d}
+  D.prod.forEach(function(r){k(r.orderId,r.date)});D.qc.forEach(function(r){k(r.orderId,r.date)});D.deliv.forEach(function(r){k(r.orderId,r.date)});
+  D.galv.forEach(function(r){k(r.orderId,r.date);(r.returns||[]).forEach(function(y){k(r.orderId,y.date)})});
+  return m;
+}
+function dys(d){return d+(d===1?' يوم':(d<=10?' أيام':' يوم'))}
+function attnOf(x){
+  var o=x.o,a=[],td=today();if(x.closed)return a;
+  function A(k,t){a.push([k,t])}
+  if(x.late)A('late','متأخر '+dys(x.late));
+  if(x.st==='hold'){var hd=o.holdDate?dayDiff(td,o.holdDate):0;A('hold','موقوف: '+hrName(o.holdReason)+(hd>0?' من '+dys(hd):''))}
+  else{var ref=x.lastMove||o.pdoDate||String(o.createdAt||'').slice(0,10),sd=ref?dayDiff(td,ref):0;
+    if(sd>=STALL_DAYS&&!(o.startDate&&o.startDate>td))A(x.lastMove?'stall':'nomove',x.lastMove?'مفيش حركة من '+dys(sd)+' (آخر حركة '+fd(x.lastMove)+')':'ما اتسجّلش عليه أي حركة من '+dys(sd))}
+  if(!o.due)A('nodue','من غير ميعاد تسليم');
+  if(!clientOf(o))A('noclient','من غير عميل');
+  var tbc=x.rows.filter(function(c){return finOf(c.it)==='tbc'}).length,none=x.rows.filter(function(c){return finOf(c.it)==='none'}).length;
+  if(tbc)A('fin','التشطيب لسه ماتحددش في '+tbc+(tbc===1?' رسمة':' رسومات'));
+  else if(divOf(o)==='steel'&&x.rows.length&&none===x.rows.length)A('fin','كل الرسومات "بدون تشطيب" — اتأكد مش جلفنة');
+  if(x.t.prod<x.t.qty||!x.rows.length){if(x.matAvail==='reg')A('mat','الخامات مش متسجلة');else if(x.short.length)A('mat','خامات ناقصة ('+x.short.length+')'+(x.noDate?' من غير ميعاد وصول':''))}
+  if(!x.rows.length)A('noitems','مفيش رسومات في الأوردر');
+  var over=x.rows.filter(function(c){return c.prod>c.qty||c.deliv>c.qty}),dnp=x.rows.filter(function(c){return c.deliv>c.prod});
+  if(over.length)A('over','أكتر من المطلوب: '+over.map(function(c){return c.it.name+' (+'+fq(Math.max(c.prod,c.deliv)-c.qty)+')'}).join('، '));
+  if(dnp.length)A('norec','اتسلّم أكتر من اللي اتسجّل إنتاجه ('+dnp.length+(dnp.length===1?' رسمة)':' رسومات)'));
+  return a;
+}
+function attnScore(x){var s=x.late*10000;x.attn.forEach(function(r){s+=attLv(r[0])===1?100:1});return s}
 function byNo(a,b){var x=parseFloat(a.no),y=parseFloat(b.no);if(!isNaN(x)&&!isNaN(y)&&x!==y)return x-y;return String(a.no||'').localeCompare(String(b.no||''),undefined,{numeric:true})||String(a.id).localeCompare(String(b.id))}
 function openList(){return V.list.filter(function(x){return !x.closed})}
 
@@ -614,11 +660,11 @@ function vDashboard(){
   ];
 }
 function vOrders(){
-  var chips=[['open','المفتوحة'],['late','المتأخرة'],['pri','⭐ الأولوية'],['hold','الموقوفة'],['ready','جاهزة للتسليم'],['all','الكل']];
+  var chips=[['open','المفتوحة'],['late','المتأخرة'],['attn','⚠ محتاج متابعة'],['pri','⭐ الأولوية'],['hold','الموقوفة'],['ready','جاهزة للتسليم'],['done','✓ اتسلّم بالكامل'],['all','الكل']];
   var q=S.q.trim().toLowerCase();
   var list=V.list.filter(function(x){
     if(S.stage&&x.st!==S.stage)return false;
-    if(!S.stage){if(S.f==='open'&&x.closed)return false;if(S.f==='late'&&!x.late)return false;if(S.f==='pri'&&(x.closed||!isPri(x.o)))return false;if(S.f==='hold'&&x.st!=='hold')return false;if(S.f==='ready'&&!(x.t.ready>0))return false}
+    if(!S.stage&&S.f!=='all'&&!stMatch(x,S.f))return false;
     if(!clientMatch(x.o,S.oc))return false;
     if(q&&((x.o.title||'')+' '+(x.o.no||'')+' '+(x.o.site||'')+' '+(x.o.owner||'')+' '+clientOf(x.o)).toLowerCase().indexOf(q)<0)return false;
     return true;
@@ -800,19 +846,64 @@ function confirmBtn(label,fn,cls){
   }},label);return b;
 }
 
+/* ---- needs attention ---- */
+function vAttention(){
+  var pool=V.list.filter(function(x){return x.attn.length&&(S.dv==='all'||divOf(x.o)===S.dv)});
+  var ak=S.ak||'all',list=pool.filter(function(x){return ak==='all'||(ak==='urgent'?isUrgent(x):x.attn.some(function(r){return r[0]===ak}))});
+  list.sort(function(a,b){return attnScore(b)-attnScore(a)||byNo(a.o,b.o)});
+  var cnt=function(k){return pool.filter(function(x){return x.attn.some(function(r){return r[0]===k})}).length};
+  var msg=h('span',{class:'small-t'});
+  var bar=h('div',{class:'bar'},
+    h('span',{class:'small-t'},'القسم:'),[['all','الكل'],['steel','حديد'],['bracket','BRACKET']].map(function(c){return h('button',{class:'chip',type:'button','aria-pressed':String(S.dv===c[0]),onclick:function(){S.dv=c[0];render()}},c[1])}),h('span',{class:'small-t'},'|'),
+    [['all','الكل',pool.length],['urgent','🔴 عاجل',pool.filter(isUrgent).length]].concat(ATT.map(function(a){return [a[0],a[1],cnt(a[0])]})).filter(function(c){return c[0]==='all'||c[2]}).map(function(c){
+      return h('button',{class:'chip',type:'button','aria-pressed':String(ak===c[0]),onclick:function(){S.ak=c[0];render()}},c[1]+' ('+c[2]+')')}),
+    h('span',{class:'sp'}),msg,
+    h('button',{class:'btn',type:'button',onclick:function(){copyText(attnText(list),msg)}},'نسخ كنص (واتساب / إيميل)'));
+  var note=h('div',{class:'small-t'},'الأوردرات المفتوحة اللي محتاجة قرار أو بيانات. عاجل = متأخر، موقوف، أكتر من المطلوب، أو بدأ ووقف (مفيش إنتاج ولا جلفنة ولا فحص ولا تسليم متسجّل من '+STALL_DAYS+' أيام أو أكتر). كل ده محسوب من الحركات، ومفيش حاجة بتتغيّر لوحدها. اضغط على الأوردر لتفاصيله، أو "✎ كمّل البيانات" لتعديله.');
+  if(!list.length)return [bar,note,empty('مفيش أوردرات محتاجة متابعة هنا','ممتاز.')];
+  function rowOf(x){var o=x.o;return row([
+    h('div',null,h('div',{class:'no'},o.no,' ',dTag(o)),priFlag(o)),
+    h('div',null,h('div',{class:'cust'},pj(o)||'—'),o.site&&o.title?h('div',{class:'small-t'},o.title):null),
+    clientOf(o)?h('span',{class:'ctag'},clientOf(o)):'—',
+    pill(x.st),
+    h('span',{class:'num'},x.lastMove?fd(x.lastMove):'—'),
+    h('span',{class:'num'},fd(o.due)),
+    h('div',null,x.attn.map(function(r){var a=ATT.filter(function(z){return z[0]===r[0]})[0];return h('div',null,flag(r[1],a?a[2]:'soon'))})),
+    h('button',{class:'btn small',type:'button',onclick:function(e){e.stopPropagation();openOrder(o.id)}},'✎ كمّل البيانات')
+  ],'click'+(x.late?' late':''),function(){openDetail(o.id)})}
+  var HD=['الأوردر','اسم المشروع','العميل','الحالة','آخر حركة','التسليم المطلوب','محتاج إيه',''];
+  var u=list.filter(isUrgent),r2=list.filter(function(x){return !isUrgent(x)});
+  return [bar,note,
+    u.length?[h('h2',{class:'sec'},'🔴 عاجل ('+u.length+')'),tbl(HD,u.map(rowOf),1000)]:null,
+    r2.length?[h('h2',{class:'sec'},'🟠 بيانات ناقصة أو لسه ما بدأش ('+r2.length+')'),tbl(HD,r2.map(rowOf),1000)]:null];
+}
+function attnText(list){
+  var L=['METAPLEX STEEL — أوردرات محتاجة متابعة — '+fd(today()),''];
+  list.forEach(function(x){L.push((isUrgent(x)?'🔴 ':'• ')+x.o.no+' · '+(pj(x.o)||'')+(clientOf(x.o)?' ('+clientOf(x.o)+')':'')+' — '+ST[x.st]);x.attn.forEach(function(r){L.push('   - '+r[1])})});
+  L.push('','الإجمالي: '+list.length+' أوردر');return L.join('\n');
+}
+
 /* ---- tracking sheet (the main shared sheet) ---- */
+/* status filters (computed from the movements, nothing stored) */
+var TFS=[['open','المفتوحة'],['late','المتأخرة'],['attn','⚠ محتاج متابعة'],['pri','⭐ الأولوية'],['done','✓ اتسلّم بالكامل'],['all','الكل']];
+function stMatch(x,f){
+  if(f==='all')return true;if(x.st==='cancel')return false;
+  if(f==='open')return !x.closed;if(f==='late')return !!x.late;if(f==='pri')return !x.closed&&isPri(x.o);
+  if(f==='done')return x.st==='done';if(f==='attn')return !!(x.attn&&isUrgent(x));
+  if(f==='hold')return x.st==='hold';if(f==='ready')return x.t.ready>0;return true;
+}
 function vTracking(){
   var q=S.tq.trim().toLowerCase();
-  var list=V.list.filter(function(x){
-    if(x.st==='cancel'&&S.tf!=='all')return false;
-    if(S.tf==='open'&&x.closed)return false;if(S.tf==='late'&&!x.late)return false;if(S.tf==='pri'&&(x.closed||!isPri(x.o)))return false;if(S.dv!=='all'&&divOf(x.o)!==S.dv)return false;
+  function base(x){
+    if(S.dv!=='all'&&divOf(x.o)!==S.dv)return false;
     if(S.th!=='all'&&!(x.st==='hold'&&(S.th==='any'||x.o.holdReason===S.th)))return false;
     if(S.tm!=='all'&&x.matAvail!==S.tm)return false;if(!clientMatch(x.o,S.tc))return false;
     if(q&&((x.o.no||'')+' '+(x.o.title||'')+' '+(x.o.site||'')+' '+x.rows.map(function(c){return c.it.name}).join(' ')).toLowerCase().indexOf(q)<0)return false;
     return true;
-  });
+  }
+  var pool=V.list.filter(base),list=pool.filter(function(x){return stMatch(x,S.tf)});
   var dchips=[['all','الكل'],['steel','حديد'],['bracket','BRACKET']];
-  var chips=[['open','المفتوحة'],['late','المتأخرة'],['pri','⭐ الأولوية'],['all','الكل']];
+  var chips=TFS.map(function(c){return [c[0],c[1]+' ('+pool.filter(function(x){return stMatch(x,c[0])}).length+')']});
   var hchips=[['all','الكل'],['any','موقوف (أي سبب)']].concat(HR);
   var mchips=[['all','الكل'],['full','متوفر'],['part','متوفر جزئيًا'],['none','مش متوفر'],['reg','مش متسجلة']];
   var bar=h('div',{class:'bar'},
@@ -837,7 +928,7 @@ function vTracking(){
     var o=x.o,rows=x.rows,span=Math.max(1,rows.length),open=function(){openDetail(o.id)};
     var oc1=function(cls,c){return h('td',{class:cls+' click',rowspan:String(span),onclick:open},c)};
     var cells=[
-      oc1('oh first1',h('div',null,h('div',{class:'no'},o.no,' ',dTag(o)),priFlag(o),x.late?flag('متأخر '+x.late+(x.late===1?' يوم':' أيام'),'late'):null,x.st==='hold'?flag('موقوف: '+hrName(o.holdReason),'late'):null,divOf(o)==='bracket'?flag('BRACKET','soon'):null,docsOf(o.id).length?h('div',{class:'small-t'},'📎 '+docsOf(o.id).length):null)),
+      oc1('oh first1',h('div',null,h('div',{class:'no'},o.no,' ',dTag(o)),h('div',null,pill(x.st)),priFlag(o),x.late?flag('متأخر '+x.late+(x.late===1?' يوم':' أيام'),'late'):null,x.st==='hold'?flag('موقوف: '+hrName(o.holdReason),'late'):null,divOf(o)==='bracket'?flag('BRACKET','soon'):null,docsOf(o.id).length?h('div',{class:'small-t'},'📎 '+docsOf(o.id).length):null)),
       oc1('oh',h('div',null,h('div',{class:'cust'},pj(o)||'—'),o.site&&o.title?h('div',{class:'small-t'},o.title):null)),
       oc1('oh',h('span',{class:'num'},fd(o.pdoDate))),
       oc1('oh',h('div',null,maPill(x.matAvail),x.short.length?h('div',{class:'small-t'},x.short.length+' ناقص'):null))
@@ -1697,11 +1788,11 @@ function vEntry(){
   /* B. quantities */
   var qdate=h('input',{class:'in',id:'en-date',type:'date',value:today(),'aria-label':'التاريخ'}),dno=h('input',{class:'in',id:'en-dn',type:'text',placeholder:'اختياري','aria-label':'رقم إذن التسليم'});
   var qin={},prev=h('div',{class:'small-t',role:'status'}),msg=h('div',{class:'msg',role:'alert'});
-  function collect(){var pl=[],dl2=[],warn=[];x.rows.forEach(function(c){var v=qin[c.it.id],a=n(v.p.value),b=n(v.d.value),rem=Math.max(0,c.qty-c.prod),rd=Math.max(0,c.prod+a-c.out-c.deliv);
+  function collect(){var pl=[],dl2=[],warn=[],errs=[];x.rows.forEach(function(c){var v=qin[c.it.id],a=n(v.p.value),b=n(v.d.value),rem=Math.max(0,c.qty-c.prod),rd=Math.max(0,c.prod+a-c.out-c.deliv);
     if(a>0){pl.push({itemId:c.it.id,qty:a});if(a>rem)warn.push(c.it.name+': الإنتاج '+fq(a)+' أكتر من المتبقي '+fq(rem))}
-    if(b>0){dl2.push({itemId:c.it.id,qty:b});if(b>rd)warn.push(c.it.name+': التسليم '+fq(b)+' أكتر من الجاهز '+fq(rd))}});return {pl:pl,dl:dl2,warn:warn}}
+    if(b>0){dl2.push({itemId:c.it.id,qty:b});var be=delivBlock(c,b,a>0?a:0,0);if(be)errs.push(be+' (تقدر تكتب الإنتاج في نفس السطر)');else if(b>rd)warn.push(c.it.name+': التسليم '+fq(b)+' أكتر من الجاهز '+fq(rd))}});return {pl:pl,dl:dl2,warn:warn,errs:errs}}
   function upd(){var c=collect();msg.textContent='';prev.textContent=(c.pl.length||c.dl.length)?'هتسجّل: '+(c.pl.length?'إنتاج '+c.pl.map(function(l){return itemName(o.id,l.itemId)+' × '+fq(l.qty)}).join('، '):'')+(c.pl.length&&c.dl.length?' — ':'')+(c.dl.length?'تسليم '+c.dl.map(function(l){return itemName(o.id,l.itemId)+' × '+fq(l.qty)}).join('، '):''):'';
-    if(c.warn.length){msg.className='msg warn';msg.textContent='تنبيه: '+c.warn.join(' · ')}}
+    if(c.errs.length){msg.className='msg';msg.textContent=c.errs.join(' · ')}else if(c.warn.length){msg.className='msg warn';msg.textContent='تنبيه: '+c.warn.join(' · ')}}
   var warned=false;
   var qrows=x.rows.map(function(c){var a=numIn(),b=numIn();qin[c.it.id]={p:a,d:b};a.addEventListener('input',function(){warned=false;upd()});b.addEventListener('input',function(){warned=false;upd()});
     var rem=Math.max(0,c.qty-c.prod);
@@ -1709,6 +1800,7 @@ function vEntry(){
   var saveQ=h('button',{class:'btn primary',type:'button',onclick:function(){
     var c=collect();
     if(!c.pl.length&&!c.dl.length){msg.className='msg';msg.textContent='اكتب كمية في خانة واحدة على الأقل.';return}
+    if(c.errs.length){msg.className='msg';msg.textContent=c.errs.join(' · ');return}
     if(c.warn.length&&!warned){warned=true;saveQ.textContent='احفظ برغم التنبيه';return}
     var jobs=[],tt=new Date().toISOString();
     if(c.pl.length)jobs.push(persist('prod',{id:newId(),createdAt:tt,orderId:o.id,date:qdate.value||today(),by:'',notes:'',lines:c.pl}));
@@ -1786,7 +1878,7 @@ function vEntry(){
 function vEntryReg(){}
 
 /* ---------- render ---------- */
-var VIEWS={entry:vEntry,files:vFiles,tracking:vTracking,purchase:vPurchase,dashboard:vDashboard,orders:vOrders,production:function(){return stageSection('prod')},schedule:vSchedule,materials:vMaterials,store:vStore,galvanizing:vGalv,
+var VIEWS={attention:vAttention,entry:vEntry,files:vFiles,tracking:vTracking,purchase:vPurchase,dashboard:vDashboard,orders:vOrders,production:function(){return stageSection('prod')},schedule:vSchedule,materials:vMaterials,store:vStore,galvanizing:vGalv,
   packing:function(){return stageSection('pack')},quality:vQuality,delivery:vDelivery,reports:vReports};
 function topScroll(){
   var tb=$('tabs'),th=(tb&&getComputedStyle(tb).position==='sticky')?tb.offsetHeight:0;document.documentElement.style.setProperty('--tabh',th+'px');
@@ -1833,11 +1925,13 @@ function openOrder(id){
   var oldMats=o?D.mats.filter(function(m){return m.orderId===o.id}):[];
   var mats=oldMats.map(function(m){return {id:m.id,code:m.code||'',name:m.name||'',qty:m.required,unit:m.unit||''}});
   if(!o)mats=[{code:'',name:'',qty:'',unit:'PCS'}];
-  var itemsBox=h('div'),matsBox=h('div'),err=h('div',{class:'msg',role:'alert'}),sug=h('div',{class:'small-t',style:'grid-column:1/-1'}),lastEst='';
+  var itemsBox=h('div'),matsBox=h('div'),err=h('div',{class:'msg',role:'alert'}),sug=h('div',{class:'small-t',style:'grid-column:1/-1'}),lastEst='',warned=false;
+  var saveBtn=h('button',{class:'btn primary',type:'button',onclick:function(){save()}},'حفظ');
+  function unwarn(){if(warned){warned=false;saveBtn.textContent='حفظ';err.textContent='';err.className='msg'}}
   function drawItems(){
     itemsBox.textContent='';
     items.forEach(function(it,i){
-      var fs=h('select',{'aria-label':'التشطيب',onchange:function(e){it.finish=e.target.value;upd()}},FIN.map(function(x){return h('option',{value:x[0]},x[1])}));fs.value=it.finish;
+      var fs=h('select',{'aria-label':'التشطيب',onchange:function(e){it.finish=e.target.value;unwarn();upd()}},FIN.map(function(x){return h('option',{value:x[0]},x[1])}));fs.value=it.finish;
       itemsBox.appendChild(h('div',{class:'irow'},
         h('input',{type:'text',value:it.type,placeholder:'النوع (TYPE-02)','aria-label':'نوع الرسمة',oninput:function(e){it.type=e.target.value}}),
         h('input',{type:'text',value:it.code,placeholder:'عنوان الرسمة (F-01)','aria-label':'عنوان الرسمة',oninput:function(e){it.code=e.target.value}}),
@@ -1872,7 +1966,7 @@ function openOrder(id){
     var tmp=Object.assign({},o||{id:'__new'},{division:f.division.value,startDate:f.start.value,prodEnd:f.pe.value,galvDays:f.gd.value,finDays:f.fdd.value,
       items:items.map(itemFromRow).filter(function(i){return i.name&&i.qty>0})});
     var x=calcOrder(tmp,agg());lastEst=x.est;
-    [f.start,f.pe,f.due].forEach(function(e){e.classList.toggle('need',!e.value)});
+    [f.start,f.pe,f.due].forEach(function(e){e.classList.toggle('need',!e.value)});f.client.classList.toggle('need',!f.client.value.trim());
     sug.textContent='';sug.className='small-t auto';
     var sc=schedOf(x);
     sug.appendChild(document.createTextNode('بدء الإنتاج '+(x.started?'الفعلي: ':'المتوقع: ')+fd(sc.s)+(x.matDate&&!x.started&&x.matDate>x.base?' (متأجّل لوصول الخامة)':'')+' · نهاية الإنتاج: '+fd(sc.e1)+(sc.gd?' · نهاية الجلفنة: '+fd(sc.e2):'')+(x.noDate&&!x.started?' · في خامة ناقصة من غير ميعاد وصول':'')+' · الموعد المقترح للتسليم: '));
@@ -1880,6 +1974,7 @@ function openOrder(id){
     sug.appendChild(h('button',{class:'btn small',type:'button',onclick:function(){f.due.value=lastEst}},'اعتمده كميعاد التسليم'));
   }
   [f.start,f.pe,f.gd,f.fdd,f.division,f.due].forEach(function(e){e.addEventListener('input',upd)});
+  [f.due,f.client].forEach(function(e){e.addEventListener('input',function(){unwarn();f.client.classList.toggle('need',!f.client.value.trim())})});
   drawItems();drawMats();
   var body=h('div',null,
     h('div',{class:'grid'},fld('القسم',f.division),fld('رقم أمر الإنتاج (PDO)',f.no),fld('تاريخ أمر الإنتاج',f.pdate),fld('وصف الأوردر (اختياري)',f.title,true),fld('العميل (الأوردرات بتتجمع تحته)',f.client),h('datalist',{id:'o-client-list'},clientList().map(function(c){return h('option',{value:c})})),fld('اسم المشروع (مثال: CANOPY)',f.site),fld('المسؤول عن الأوردر',f.owner),
@@ -1892,7 +1987,7 @@ function openOrder(id){
     h('div',{class:'grid'},h('div',{class:'small-t',style:'grid-column:1/-1'},'بدء ونهاية الإنتاج بتتحدد مع مسؤول الإنتاج. الجلفنة بتبدأ بعد نهاية الإنتاج. لو في خامة ناقصة، البدء والنهاية بيتأجلوا لحد وصولها.'),fld('بدء الإنتاج (من مسؤول الإنتاج)',f.start),fld('نهاية الإنتاج (من مسؤول الإنتاج)',f.pe),fld('مدة الجلفنة / البودر بعد الإنتاج (أيام، تلقائي 3 لو فاضية)',f.gd),fld('مدة التنظيف والفحص (أيام، تلقائي: حديد 2 / BRACKET 0)',f.fdd),sug),
     err,
     h('div',{class:'actions'},
-      h('button',{class:'btn primary',type:'button',onclick:save},'حفظ'),h('button',{class:'btn',type:'button',onclick:closeModal},'إغلاق'),h('span',{class:'sp'}),
+      saveBtn,h('button',{class:'btn',type:'button',onclick:closeModal},'إغلاق'),h('span',{class:'sp'}),
       o?delBtn('مسح الأوردر وكل تسجيلاته',function(){
         remove('orders',o.id);
         returnToStock(D.mats.filter(function(r){return r.orderId===o.id}),'مسح أوردر '+o.no);['mats','prod','galv','qc','deliv'].forEach(function(c){D[c].filter(function(r){return r.orderId===o.id}).forEach(function(r){remove(c,r.id)})});
@@ -1900,11 +1995,25 @@ function openOrder(id){
         closeModal();
       }):null));
   function save(){
+    err.className='msg';
     var no=f.no.value.trim(),its=items.map(itemFromRow).filter(function(i){return i.name&&i.qty>0});
     if(!no){err.textContent='اكتب رقم أمر الإنتاج.';return}
     if(!f.site.value.trim()&&!f.title.value.trim()){err.textContent='اكتب اسم المشروع.';return}
-    if(D.orders.some(function(x){return x.no===no&&(!o||x.id!==o.id)})){err.textContent='رقم الأوردر ده موجود قبل كده.';return}
+    if(D.orders.some(function(x){return normNo(x.no)===normNo(no)&&(!o||x.id!==o.id)})){err.textContent='رقم الأوردر ده موجود قبل كده.';return}
     if(!its.length){err.textContent='ضيف رسمة واحدة على الأقل بنوعها أو عنوانها وكميتها.';return}
+    if(o){/* a drawing that already has movements can't be dropped or cut below what was delivered: its records would vanish from every total */
+      var M0=agg(),mv=M0[o.id]||{},bad=[];
+      (o.items||[]).forEach(function(it){var a=mv[it.id];if(!a)return;var nw=its.filter(function(i){return i.id===it.id})[0];
+        var used=a.prod+a.pack+a.sent+a.ret+a.pass+a.fail+a.deliv;
+        if(!nw&&used>0)bad.push('الرسمة «'+it.name+'» عليها تسجيلات (إنتاج/جلفنة/تسليم)، ومش ممكن تتمسح أو تتساب كميتها فاضية. امسح تسجيلاتها الأول.');
+        else if(nw&&nw.qty<n(it.qty)&&nw.qty<a.deliv)bad.push('الرسمة «'+it.name+'»: الكمية الجديدة '+fq(nw.qty)+' أقل من اللي اتسلّم ('+fq(a.deliv)+').')});
+      if(bad.length){err.textContent=bad.join(' ');return}
+    }
+    var warn=[],tb=its.filter(function(i){return i.finish==='tbc'}).length;
+    if(!f.due.value)warn.push('مفيش تاريخ تسليم مطلوب (الأوردر مش هيبان متأخر أبدًا)');
+    if(!f.client.value.trim())warn.push('مفيش عميل');
+    if(tb)warn.push('التشطيب لسه ماتحددش في '+tb+(tb===1?' رسمة':' رسومات'));
+    if(warn.length&&!warned){warned=true;err.className='msg warn';err.textContent='تنبيه: '+warn.join(' · ')+'. كمّلهم، أو اضغط تاني للحفظ كده.';saveBtn.textContent='احفظ برغم التنبيه';return}
     var ob=o?Object.assign({},o):{id:newId(),createdAt:new Date().toISOString()};
     ob.no=no;ob.pdoDate=f.pdate.value;ob.title=f.title.value.trim();ob.site=f.site.value.trim();ob.owner=f.owner.value.trim();ob.due=f.due.value;ob.notes=f.notes.value.trim();
     ob.startDate=f.start.value;ob.prodEnd=f.pe.value;ob.galvDays=f.gd.value===''?'':n(f.gd.value);ob.finDays=f.fdd.value===''?'':n(f.fdd.value);
@@ -2064,52 +2173,120 @@ function loadPdfjs(){
   });return pdfP;
 }
 
-/* ---- read a production-order PDF: order no, date, title, raw materials ---- */
+/* ---- read a production-order PDF: order no, date, title, raw materials, drawings ---- */
 function pdoLines(pdf){
-  var out=[],p=Promise.resolve();
-  for(var i=1;i<=pdf.numPages;i++)(function(i){p=p.then(function(){return pdf.getPage(i).then(function(pg){return pg.getTextContent()}).then(function(tc){
-    var its=tc.items.filter(function(t){return t.str&&t.str.trim()}).map(function(t){return {s:t.str,x:t.transform[4],y:t.transform[5],w:t.width||0}});
-    its.sort(function(a,b){return b.y-a.y||a.x-b.x});
+  var out=[],p=Promise.resolve();out.pages=[];
+  function mul(a,b){return [a[0]*b[0]+a[2]*b[1],a[1]*b[0]+a[3]*b[1],a[0]*b[2]+a[2]*b[3],a[1]*b[2]+a[3]*b[3],a[0]*b[4]+a[2]*b[5]+a[4],a[1]*b[4]+a[3]*b[5]+a[5]]}
+  for(var i=1;i<=pdf.numPages;i++)(function(i){p=p.then(function(){return pdf.getPage(i).then(function(pg){var vp=pg.getViewport({scale:1});return pg.getTextContent().then(function(tc){
+    /* positions as the page is shown (rotated sheets too): x to the right, y down; z = font size, r = text not horizontal */
+    var its=tc.items.filter(function(t){return t.str&&t.str.trim()}).map(function(t){var m=mul(vp.transform,t.transform);return {s:t.str,x:m[4],y:m[5],w:t.width||0,z:Math.sqrt(m[2]*m[2]+m[3]*m[3]),r:Math.abs(m[1])>Math.abs(m[0])*.1}});
+    its.sort(function(a,b){return a.y-b.y||a.x-b.x});
     var rows=[];its.forEach(function(t){var r=rows[rows.length-1];if(r&&Math.abs(r.y-t.y)<=3)r.t.push(t);else rows.push({y:t.y,t:[t]})});
-    rows.forEach(function(r){r.t.sort(function(a,b){return a.x-b.x});var s='',px=null;r.t.forEach(function(t){if(px!==null&&t.x-px>1.5)s+=' ';s+=t.s;px=t.x+t.w});out.push({pg:i,s:s.replace(/\s+/g,' ').trim()})});
-  })})})(i);
+    rows.forEach(function(r){r.t.sort(function(a,b){return a.x-b.x});var s='',px=null;r.t.forEach(function(t){if(px!==null&&t.x-px>1.5)s+=' ';s+=t.s;px=t.x+t.w});out.push({pg:i,y:r.y,t:r.t,s:s.replace(/\s+/g,' ').trim()})});
+    out.pages.push({pg:i,W:vp.width,H:vp.height,t:its});
+  })})})})(i);
   return p.then(function(){return out});
 }
+/* drawing title of a sheet: the biggest text in the "DRAWING TITLE:" box (or in the bottom-right corner when the box has no label) */
+var PDO_SKIP=/DRAWING\s*(TITLE|NO)|PRODU?C?TION\s*DRAWING|QTY|^(Stone|fixing|System|Supplier|SCALE|DATE|DRAWN|CHECKED|APPROVED|REVISION|PLAN|ISOMETRIC|AKA|AKM|RAK)\b/i;
+function pdoTitle(P){
+  var dt=P.t.filter(function(t){return /DRAWING\s*TITLE/i.test(t.s)})[0];
+  var c=P.t.filter(function(t){return t!==dt&&!t.r&&/[A-Z]/i.test(t.s)&&!PDO_SKIP.test(t.s.trim())&&(dt?t.y>dt.y-2&&t.y<=dt.y+45&&t.x>=dt.x-40&&t.x<=dt.x+170:t.x>P.W*.75&&t.y>P.H*.75)});
+  if(!c.length)return '';
+  var b=c.reduce(function(a,t){return t.z>a.z?t:a});
+  return c.filter(function(t){return Math.abs(t.z-b.z)<.5&&Math.abs(t.y-b.y)<3}).sort(function(a,t){return a.x-t.x}).map(function(t){return t.s}).join(' ')
+    .replace(/\s*-\s*/g,'-').replace(/\s*&\s*/g,'&').replace(/\s*,\s*/g,',').replace(/\s+/g,' ').trim().toUpperCase();
+}
+/* one sheet, several drawings: "F-01&02&03" -> F-01, F-02, F-03 · "F-05&4A" -> F-05, F-4A · "F-08,E,F" -> F-08-E, F-08-F · "F-08-A,B,C,D" -> F-08-A..D. l = the big sheet label printed over each drawing */
+function pdoParts(t){
+  var m=t.match(/^(.+?)((?:,[A-Z])+)$/),out=[];
+  if(m){var a=m[2].split(',').slice(1),b=m[1].match(/^(.*\d)-([A-Z])$/);
+    if(b)out.push({n:m[1],l:b[2]});a.forEach(function(x){out.push({n:(b?b[1]:m[1])+'-'+x,l:x})});return out}
+  var a2=t.replace(/(\d[A-Z]?)&/g,'$1\u0001').split('\u0001');if(a2.length<2)return [{n:t,l:''}];
+  var pre=(a2[0].match(/^(.*-)\d/)||['',''])[1];
+  a2.forEach(function(x,i){var l=(x.match(/(\d+[A-Z]?)$/)||['',''])[1];out.push({n:i&&!/^[A-Z]/.test(x)?pre+x:x,l:l})});
+  return out;
+}
+/* give each QTY on a multi-drawing sheet its drawing: the nearest sheet label above-left of it; if labels are missing, reading order */
+function pdoPick(qs,parts,T){
+  var L=parts.map(function(p){return T.filter(function(t){var s=t.s.trim().toUpperCase();return p.l&&!t.r&&t.z>=8.5&&(s===p.l||s.length>1&&p.n.slice(-s.length-1)==='-'+s)}).sort(function(a,b){return b.z-a.z})[0]});
+  var ok=L.every(Boolean),used={};
+  if(ok)qs.forEach(function(q){var bi=-1,bd=1e12;L.forEach(function(t,i){if(t.x>q.x+25||t.y>q.y+25)return;var d=(q.x-t.x)*(q.x-t.x)+(q.y-t.y)*(q.y-t.y);if(d<bd){bd=d;bi=i}});if(bi<0||used[bi])ok=false;used[bi]=1;q.k=bi});
+  if(!ok)qs.slice().sort(function(a,b){return Math.abs(a.y-b.y)>40?a.y-b.y:a.x-b.x}).forEach(function(q,i){q.k=i<parts.length?i:-1});
+  qs.sort(function(a,b){return (a.k<0?99:a.k)-(b.k<0?99:b.k)});
+}
+/* cut-length lists: profile from the title ("c-channel 41x21x2.5"), else from the page ("C-CHANEL 41X41X2.0" or the section dims + thickness) */
+function pdoProf(ttl,T){
+  var re=/(\d+(?:\.\d+)?)\s*X\s*(\d+(?:\.\d+)?)(?:\s*X\s*(\d+(?:\.\d+)?))?/i,m=ttl.match(re),a=[];
+  if(!m)T.some(function(t){return (m=t.s.match(/chann?el\s*(\d+(?:\.\d+)?)\s*X\s*(\d+(?:\.\d+)?)(?:\s*X\s*(\d+(?:\.\d+)?))?/i))});
+  var th=T.filter(function(t){return /^\d\.\d{1,2}$/.test(t.s.trim())})[0];
+  if(m)a=[m[1],m[2],m[3]];
+  else if(th){var nr=T.filter(function(t){return /^\d{2,3}$/.test(t.s.trim())&&Math.abs(t.x-th.x)+Math.abs(t.y-th.y)<150}),hz=nr.filter(function(t){return !t.r})[0],vt=nr.filter(function(t){return t.r})[0];if(hz&&vt)a=[hz.s.trim(),vt.s.trim()]}
+  if(a[0]&&!a[2]&&th)a[2]=th.s.trim();
+  return 'C-CH'+(a[0]?' '+a.filter(Boolean).join('x'):'');
+}
+/* every "QTY=n" / "QTY: n PCS" / "X=2500, QTY=4,Pcs" / "5MM THK, 12,Pcs" on a drawing sheet -> {type, code, qty, pg} */
+function pdoPage(P){
+  var qs=[],ttl=pdoTitle(P),m;
+  P.t.forEach(function(t){
+    if(/QTY/i.test(t.s)){var re=/(?:\bX\s*=\s*(\d+(?:\.\d+)?)\s*(MM)?\s*,?\s*)?\bQTY\s*[=:]?\s*(\d+(?:,\d{3})*)/gi;while((m=re.exec(t.s)))qs.push({x:t.x,y:t.y,q:+m[3].replace(/,/g,''),cut:m[1]?'X='+m[1]+(m[2]?'MM':''):''})}
+    else if((m=t.s.match(/^(.*[A-Z].*?)\s*,\s*(\d+)\s*,\s*PCS\b/i)))qs.push({x:t.x,y:t.y,q:+m[2],sub:m[1].trim().toUpperCase()});
+  });
+  qs=qs.filter(function(q){return q.q>0}).sort(function(a,b){return a.y-b.y||a.x-b.x});if(!qs.length)return [];
+  var parts=ttl?pdoParts(ttl):[],plain=qs.filter(function(q){return !q.cut&&!q.sub}),prof=/chann?el/i.test(ttl)?pdoProf(ttl,P.t):ttl;
+  if(parts.length>1){pdoPick(plain,parts,P.t);qs=plain.concat(qs.filter(function(q){return q.cut||q.sub}))}
+  return qs.map(function(q){
+    if(q.cut)return {type:prof,code:q.cut,qty:q.q,pg:P.pg};
+    if(q.sub)return {type:ttl,code:q.sub,qty:q.q,pg:P.pg};
+    return {type:'',code:parts.length>1&&q.k>=0?parts[q.k].n:ttl,qty:q.q,pg:P.pg};
+  });
+}
 function parsePdo(buf){
-  return loadPdfjs().then(function(L){return L.getDocument({data:new Uint8Array(buf.slice(0))}).promise}).then(pdoLines).then(function(ls){
-    var r={no:'',date:'',title:'',mats:[],items:[]},inRaw=false,done=false,cand='';
+  return loadPdfjs().then(function(L){return L.getDocument({data:new Uint8Array(buf.slice(0)),isEvalSupported:false}).promise}).then(pdoLines).then(function(ls){
+    var r={no:'',date:'',title:'',mats:[],items:[],scan:false},inRaw=false,done=false,cand=[],cov=0;
     ls.forEach(function(l){
       var m;
-      if((m=l.s.match(/^(.*?)[=:\s]*\bQTY\b\s*[=:]?\s*(\d[\d,]*)\s*(PCS|PC|NOS|NO|SETS?|UNITS?)?\b/i))&&!/^Sr\b|Quantity/i.test(l.s)){
-        var dim=m[1].replace(/[=:\s]+$/,'').trim(),q=parseInt(m[2].replace(/,/g,''),10);
-        if(q>0){r.items.push({dim:dim,qty:q});return}
-      }
-      if(!r.no&&(m=l.s.match(/PDO\s*\d*\s*No\.?\s*(\d{3,6})/i)))r.no=m[1];
+      if(cov&&l.pg!==cov)return;/* order data comes from the cover page only */
+      if(!r.no&&(m=l.s.match(/PDO\s*\d*\s*No\.?\s*(\d{3,6})/i))){r.no=m[1];cov=l.pg}
       if(!r.date&&(m=l.s.match(/PDO\s*\d*\s*Date\s*(\d{1,2})\/(\d{1,2})\/(\d{4})/i)))r.date=m[3]+'-'+p2(+m[1])+'-'+p2(+m[2]);
       if(!r.title&&(m=l.s.match(/RAW\s*MATERIALS\s+(.+)$/i))&&!/Quantity|Unit|Raw\s*Materials/i.test(m[1]))r.title=m[1].trim();
-      if(!r.title&&r.date&&!inRaw&&!/RAW\s*MATERIALS|PDO|PRODUCTION|DIVISION|^\*|^Sr\b/i.test(l.s)&&l.s.length>2)cand=l.s;
-      else if(!r.title&&cand&&/^RAW\s*MATERIALS\s*$/i.test(l.s))r.title=cand;
+      if(!r.title&&r.date&&!inRaw&&!/RAW\s*MATERIALS|PDO|PRODUCTION|DIVISION|^\*|^Sr\b/i.test(l.s)&&l.s.length>2)cand.push(l.s);
+      else if(!r.title&&cand.length&&/^RAW\s*MATERIALS\s*$/i.test(l.s))r.title=cand.join(' ').replace(/\s*\|\s*/g,' | ').replace(/\s+/g,' ').trim();
       if(done)return;
       if(/FINISHED\s*GOODS/i.test(l.s)&&inRaw){done=true;return}
       if(/^Sr\s+Code\s+Raw\s*Materials/i.test(l.s)){inRaw=true;return}
       if(!inRaw)return;
-      if((m=l.s.match(/^(\d{1,3})\s+(\d{3,7})\s+(.+?)\s+(\d[\d,]*(?:\.\d+)?)\s+([A-Za-z]{2,8})$/))){r.mats.push({code:m[2],name:m[3].trim(),required:parseFloat(m[4].replace(/,/g,'')),unit:m[5].toUpperCase()});return}
-      if(r.mats.length&&l.s.length<60&&!/^(Sr|Prepared|For\s)/i.test(l.s))r.mats[r.mats.length-1].name+=' '+l.s;
+      if((m=l.s.match(/^(\d{1,3})\s+(\d{3,7})\s+(.+?)\s+(\d[\d,]*(?:\.\d+)?)\s+([A-Za-z]{2,8})$/))){var nt=l.t.filter(function(t){return !/^\d+$/.test(t.s.trim())})[0];r.mats.push({code:m[2],name:m[3].trim(),required:parseFloat(m[4].replace(/,/g,'')),unit:m[5].toUpperCase(),nx:nt?nt.x:-99,ny:l.y});return}
+      /* a material name that wraps: next line, same column, right under it */
+      var lm=r.mats[r.mats.length-1];
+      if(lm&&l.s.length<60&&Math.abs(l.t[0].x-lm.nx)<6&&l.y-lm.ny<14&&lm.name.length<200){lm.name+=' '+l.s;lm.ny=l.y}
     });
+    r.mats.forEach(function(x){delete x.nx;delete x.ny});
+    r.scan=!r.no&&ls.filter(function(l){return l.pg===1}).map(function(l){return l.s}).join('').replace(/[^A-Za-z0-9]/g,'').length<200;
+    var seen={};
+    ls.pages.forEach(function(P){if(P.pg!==cov)r.items=r.items.concat(pdoPage(P))});
+    /* cut list title without thickness ("c-channel 41X41"): take it from the order's C-channel materials when they all agree */
+    r.items.forEach(function(d){var m=d.type.match(/^C-CH (\d+)x(\d+)$/),th={};if(!m)return;
+      r.mats.forEach(function(x){var k=x.name.match(/C[\s-]*Channel\s*(\d+)x(\d+)x\d+x(\d+(?:\.\d+)?)mm/i);if(k&&(k[1]===m[1]&&k[2]===m[2]||k[1]===m[2]&&k[2]===m[1]))th[k[3]]=1});
+      if(Object.keys(th).length===1)d.type+='x'+Object.keys(th)[0]});
+    /* the same title on another page (a 2nd drawing set) stays a separate row, marked with its page */
+    r.items.forEach(function(d){var k=(d.type+'|'+d.code).toLowerCase();if(!d.type&&!d.code)return;if(seen[k]&&seen[k]!==d.pg)d.code+=' (p'+d.pg+')';else seen[k]=seen[k]||d.pg});
     return r;
   });
 }
+function pdoNoFromName(nm){var m=String(nm||'').match(/(?:PDO|PO|PRODUCTION[\s_]*ORDER)[\s_#:.\-]*(\d{3,6})/i);return m?m[1]:''}
 function addMats(orderId,mats){
   var have={};D.mats.forEach(function(m){if(m.orderId===orderId)have[m.code+'|'+m.name]=1});
   var add=mats.filter(function(m){return !have[m.code+'|'+m.name]}),t=Date.now();
   return add.reduce(function(pr,m,i){return pr.then(function(){return persist('mats',{id:newId(),orderId:orderId,itemId:'',code:m.code,name:m.name,unit:m.unit,required:m.required,received:0,used:0,expected:'',reqDate:'',notes:'',createdAt:new Date(t+i).toISOString()})})},Promise.resolve()).then(function(){return add.length});
 }
+/* every QTY row becomes an item, duplicates included; only rows the order already has (same name and qty, e.g. the same PDF imported again) are skipped */
 function pdfItems(list,have){
-  var used={};(have||[]).forEach(function(it){used[(it.name||'').toLowerCase()]=1});
+  var used={};(have||[]).forEach(function(it){var k=(it.name||'').toLowerCase()+'|'+n(it.qty);used[k]=(used[k]||0)+1});
   var out=[],k=(have||[]).length;
-  list.forEach(function(d){k++;var code=d.dim||'',type=code?'':('D-'+String(k).padStart(2,'0')),nm=[type,code].filter(Boolean).join(' · ');
-    if(used[nm.toLowerCase()])return;used[nm.toLowerCase()]=1;
-    out.push({id:'i'+newId(),type:type,code:code,name:nm,qty:d.qty,finish:'none'})});
+  list.forEach(function(d){k++;var code=d.code||'',type=d.type||(code?'':('D-'+String(k).padStart(2,'0'))),nm=[type,code].filter(Boolean).join(' · '),key=nm.toLowerCase()+'|'+n(d.qty);
+    if(used[key]){used[key]--;return}
+    out.push({id:'i'+newId(),type:type,code:code,name:nm,qty:d.qty,finish:'tbc'})});
   return out;
 }
 function addPdfItems(orderId,list){
@@ -2121,8 +2298,8 @@ function projOf(t){var seg=String(t||'').split('|').map(function(x){return x.tri
 var pdfNew=[];
 function newOrderFromPdf(f){
   return f.arrayBuffer().then(parsePdo).then(function(r){
-    if(!r.no)throw new Error('no');
-    var id=(D.orders.filter(function(o){return String(o.no)===r.no})[0]||{}).id,isNew=!id;
+    if(!r.no){var e=new Error('no');e.scan=r.scan;throw e}
+    var id=(D.orders.filter(function(o){return normNo(o.no)===normNo(r.no)})[0]||{}).id,isNew=!id;
     if(isNew){id='pdo'+r.no;
       return persist('orders',{id:id,no:r.no,division:S.impdv||'steel',title:r.title||('PDO '+r.no),site:projOf(r.title),owner:'',pdoDate:r.date,due:'',startDate:'',prodEnd:'',prodDays:'',galvDays:'',finDays:'',notes:r.items.length?'اتسجّل تلقائي من ملف PDF (الخامات والرسومات). راجع اسم المشروع والتشطيب.':'اتسجّل تلقائي من ملف PDF (الخامات بس). راجع اسم المشروع، وضيف الايتمات (الرسومات).',status:'active',createdAt:new Date().toISOString(),items:pdfItems(r.items,[])}).then(function(){return [r,id,isNew,r.items.length]});
     }
@@ -2135,7 +2312,12 @@ function newOrderFromPdf(f){
     }).catch(function(){}).then(function(){return addMats(id,r.mats)}).then(function(n){
       return (isNew?'اتعمل أوردر '+r.no+' · ':'الأوردر '+r.no+' موجود · ')+'اتضاف '+n+' خامة'+(ni?' و'+ni+' رسمة':'')+'.';
     });
-  }).catch(function(){return f.name+': معرفتش أقرا رقم الأوردر. تأكد إنه ملف PDO.'});
+  }).catch(function(e){
+    if(!e||e.message!=='no')return f.name+': معرفتش أقرا رقم الأوردر. تأكد إنه ملف PDO.';
+    /* scanned PDF (no text layer): create nothing, tell the user to enter it by hand; PDO no. from the file name if it has one */
+    var fn=pdoNoFromName(f.name),ex=fn&&D.orders.some(function(o){return normNo(o.no)===normNo(fn)});
+    return f.name+': '+(e.scan?'الملف ده سكان (صورة) ومفيهوش نص السيستم يقدر يقراه':'معرفتش أقرا رقم الأوردر من جوه الملف')+(fn?' · رقم الأوردر من اسم الملف: '+fn:'')+(ex?'. الأوردر ده موجود في السيستم، راجع رسوماته وخاماته يدوي.':'. مااتعملش أوردر، سجّله يدوي من "+ أوردر جديد".');
+  });
 }
 function importPdfs(fl){
   fl=[].slice.call(fl||[]).filter(function(f){return /\.pdf$/i.test(f.name)});
@@ -2158,7 +2340,7 @@ function viewDoc(d,backId){
     }
     if(/^text\/|json/.test(ty)){info.textContent='';stage.appendChild(h('pre',{style:'white-space:pre-wrap'},new TextDecoder().decode(buf)));return}
     if(ty==='application/pdf'){
-      return loadPdfjs().then(function(L){return L.getDocument({data:buf}).promise}).then(function(pdf){
+      return loadPdfjs().then(function(L){return L.getDocument({data:buf,isEvalSupported:false}).promise}).then(function(pdf){
         var scale=0,N=pdf.numPages,wraps=[],dpr=window.devicePixelRatio>1?1.5:1,io=null,ver=0;
         var lab=h('span',{class:'small-t'},N+' صفحة'),
             zo=h('button',{class:'btn small',type:'button','aria-label':'تصغير'},'−'),zi=h('button',{class:'btn small',type:'button','aria-label':'تكبير'},'+'),fit=h('button',{class:'btn small',type:'button','aria-label':'ملء العرض'},'↔');
@@ -2302,11 +2484,14 @@ function openRec(kind,rec,pre){
     var o=orderOf(os.value),errs=[],warn=[];
     if(!o){err.textContent='اختار الأوردر.';return}
     k.fields.forEach(function(d){if(d[3]&&!F[d[0]].value.trim())errs.push('اكتب '+d[1]+'.')});
-    var x=calcOrder(o,M),lines=[];
+    var x=calcOrder(o,M),lines=[],prior={};
+    if(rec&&rec.orderId===o.id)(rec.lines||[]).forEach(function(l){prior[l.itemId]=(prior[l.itemId]||0)+n(l.qty)});
     x.rows.forEach(function(c){
       if(k.gvOnly&&!c.gv)return;var v=vals[c.it.id]||{};
       if(k.mode===2){var pa=n(v.pass),fa=n(v.fail);if(pa>0||fa>0){lines.push({itemId:c.it.id,pass:pa,fail:fa});if(pa+fa>k.hint(c))warn.push(c.it.name+': أكتر من المتاح ('+fq(Math.max(0,k.hint(c)))+')')}}
-      else{var q=n(v.qty);if(q>0){lines.push({itemId:c.it.id,qty:q});if(q>k.hint(c))warn.push(c.it.name+': أكتر من المتاح ('+fq(Math.max(0,k.hint(c)))+')')}}
+      else{var q=n(v.qty);if(q>0){lines.push({itemId:c.it.id,qty:q});
+        var be=kind==='deliv'?delivBlock(c,q,0,prior[c.it.id]):'';
+        if(be)errs.push(be);else if(q>k.hint(c))warn.push(c.it.name+': أكتر من المتاح ('+fq(Math.max(0,k.hint(c)))+')')}}
     });
     if(!lines.length)errs.push('اكتب كمية لبند واحد على الأقل.');
     var fl=fileIn?[].slice.call(fileIn.files||[]):[];
@@ -2422,15 +2607,25 @@ function makeBackup(msg){
 function restoreBackup(file,msg){
   return file.text().then(function(t){var j=JSON.parse(t);if(!j||j.app!=='metaplex-steel'||!j.data)throw new Error('bad');return j}).then(function(j){
     var cnt={},files=j.files||{},have={};COLS.forEach(function(c){(D[c]||[]).forEach(function(r){have[c+'/'+r.id]=1})});
+    /* safety: skip records with no id, ids repeated inside the file, and an order whose number already exists under another id (plus its records), so a restore can never create a duplicate order */
+    var nos={},skipO={},skipped=0;D.orders.forEach(function(o){var k=normNo(o.no);if(k)nos[k]=o.id});
+    (j.data.orders||[]).forEach(function(o){if(!o||typeof o.id!=='string'||!o.id||have['orders/'+o.id])return;var k=normNo(o.no);if(k&&nos[k]&&nos[k]!==o.id){skipO[o.id]=1;return}if(k)nos[k]=o.id});
+    function take(c,r){
+      if(!r||typeof r.id!=='string'||!r.id){skipped++;return false}
+      var key=c+'/'+r.id;if(have[key])return false;
+      if(skipO[c==='orders'?r.id:r.orderId]){skipped++;return false}
+      have[key]=1;return true;
+    }
     var jobs=Promise.resolve(),added=0,nf=0;
-    COLS.forEach(function(c){if(c==='docs')return;(j.data[c]||[]).forEach(function(r){if(have[c+'/'+r.id])return;cnt[c]=(cnt[c]||0)+1;added++;jobs=jobs.then(function(){return persist(c,r)})})});
-    (j.data.docs||[]).forEach(function(d){if(have['docs/'+d.id])return;jobs=jobs.then(function(){
+    COLS.forEach(function(c){if(c==='docs')return;(j.data[c]||[]).forEach(function(r){if(!take(c,r))return;cnt[c]=(cnt[c]||0)+1;added++;jobs=jobs.then(function(){return persist(c,r)})})});
+    (j.data.docs||[]).forEach(function(d){if(!take('docs',d))return;jobs=jobs.then(function(){
       var f=files[d.assetId];if(!f||!as)return persist('docs',d).then(function(){added++});
       var bin=atob(f.data),u=new Uint8Array(bin.length);for(var i=0;i<bin.length;i++)u[i]=bin.charCodeAt(i);
       return as.upload(new Blob([u],{type:f.type||d.type||''}),{type:f.type||d.type||''}).then(function(r){var nd=Object.assign({},d,{assetId:r.id});D.docs.push(nd);nf++;added++;return persist('docs',nd)});
     })});
     if(msg)msg.textContent='جاري الاسترجاع...';
-    return jobs.then(function(){if(msg)msg.textContent=added?'✓ اترجع '+added+' سجل'+(nf?' و'+nf+' ملف':'')+'. البيانات اللي كانت موجودة فضلت زي ما هي.':'كل اللي في النسخة موجود أصلًا. مفيش حاجة اتغيرت.';render()});
+    var sk=skipped?' اتساب '+skipped+' سجل (رقم أوردر موجود قبل كده تحت سجل تاني، أو سجل من غير رقم).':'';
+    return jobs.then(function(){if(msg)msg.textContent=(added?'✓ اترجع '+added+' سجل'+(nf?' و'+nf+' ملف':'')+'. البيانات اللي كانت موجودة فضلت زي ما هي.':'كل اللي في النسخة موجود أصلًا. مفيش حاجة اتغيرت.')+sk;render()});
   }).catch(function(){if(msg)msg.textContent='الملف ده مش نسخة احتياطية من السيستم ده.'});
 }
 function openBackup(){
@@ -2561,6 +2756,8 @@ Object.assign(DICT,{"متغطي":"covered"});
 Object.assign(DICT,{"مخزن الحديد": "Steel store", "مخزن BRACKET": "BRACKET store", "المخزنين": "both stores", "المخزن:": "Store:", "المخزن (القسم)": "Store (division)", "خامات في": "Materials in", "كل قسم ليه مخزنه وخاماته، وأوردرات القسم بتحجز من مخزنه بس.": "Each division has its own store and materials; its orders reserve from its own store only.", "وارد ل": "Stock in to ", "✎ صحّح الرصيد": "✎ Fix balance", "حجز من": "Reserve from"});
 Object.assign(DICT,{"زوّد كمية في ": "Add quantity to ", "صحّح الرصيد في ": "Fix balance in ", "الكمية اللي وصلت": "Quantity received", "تاريخ الوصول": "Date received", "كمية جديدة دخلت": "New quantity in", "تصحيح رصيد": "Balance fix", "العدد اللي لقيته فعلًا في المخزن (من غير المحجوز للأوردرات)": "Actual count in store (excluding reserved)", "اكتب الكمية اللي وصلت.": "Enter the quantity received.", "اكتب العدد اللي لقيته فعلًا.": "Enter the actual count.", "لما توصل كمية جديدة للمخزن (من المورد مثلًا)": "When new stock arrives (e.g. from a supplier)", "لو عدّيت الخامة ولقيت الرقم مختلف عن السيستم": "If your physical count differs from the system", "كل اللي دخل وخرج من الخامة دي": "Everything in and out for this material"});
 Object.assign(DICT,{"المخزن": "Store", "في المخزن": "In store", "مطلوب للأوردرات": "Needed by orders", "متوفر للأوردرات": "Covered for orders", "ناقص في الأوردرات": "Short in orders", "بعد المخزن": "After store", "حجز لأوردر": "Reserve for order", "حجز من المخزن": "Reserve from store", "من المخزن": "From store", "➕ زوّد كمية": "➕ Add quantity", "✎ صحّح الرصيد": "✎ Fix balance", "📋 السجل": "📋 History", "+ خامة للمخزن": "+ Store material", "خامة جديدة للمخزن": "New store material", "الرصيد الموجود دلوقتي": "Quantity on hand now", "وارد للمخزن": "Stock in", "الكمية الواردة": "Quantity in", "تاريخ الوارد": "Date in", "حفظ وروح للحجز": "Save and reserve", "جرد المخزن": "Store count", "الموجود فعلًا (من غير المحجوز للأوردرات)": "Actual on hand (excluding reserved)", "حركة المخزن": "Store moves", "رصيد أول": "Opening balance", "فك حجز": "Unreserve", "رجوع للمخزن": "Returned to store", "جرد / تسوية": "Count / adjustment", "حفظ الحجز": "Save reservation", "محجوز من المخزن": "Reserved from store", "منه من المخزن": "Of which from store", "كمّل الناقص": "Fill shortage", "ممكن تحجز منها": "Can reserve", "محتاج شراء": "Need to buy", "موجود في المخزن": "In stock", "خامات في الشيت": "Materials", "ممكن تحجز منها دلوقتي": "Can reserve now", "المخزن فاضي": "Store is empty", "ناقص — محتاج شراء": "Short — need to buy", "المخزن يكفي — احجز": "Store covers it — reserve", "المخزن يكفي جزء": "Store covers part", "الأوردرات مكتملة": "Orders covered", "مش مطلوبة دلوقتي": "Not needed now", "ناقص في:": "Short in:", "يفضل": "left", "هيتحجز": "Will reserve", "هيرجع للمخزن": "Will return to store", "هيفضل في المخزن": "Left in store", "دور بالكود أو اسم الخامة": "Search code or material name", "مفيش حركة لسه": "No moves yet", "مسح أوردر": "Order deleted", "مسح خامة من أوردر": "Material removed from order", "المخزن مش مكفي. المتاح": "Not enough in store. Available"});
+Object.assign(DICT,{"⚠ محتاج متابعة": "⚠ Needs attention", "🔴 عاجل": "🔴 Urgent", "عاجل": "Urgent", "وقف بعد ما بدأ": "Stalled after start", "أكتر من المطلوب": "More than ordered", "لسه ما بدأش": "Not started yet", "من غير ميعاد تسليم": "No due date", "من غير عميل": "No client", "التشطيب مش محدد": "Finish not set", "مفيش رسومات": "No drawings", "تسليم من غير إنتاج متسجّل": "Delivered without recorded production", "آخر حركة": "Last movement", "محتاج إيه": "What is needed", "✎ كمّل البيانات": "✎ Complete the data", "🟠 بيانات ناقصة أو لسه ما بدأش": "🟠 Missing data or not started", "مفيش حركة من": "No movement for", "ما اتسجّلش عليه أي حركة من": "No movement recorded for", "التشطيب لسه ماتحددش في": "Finish not decided on", "كل الرسومات \"بدون تشطيب\" — اتأكد مش جلفنة": "All drawings \"no finish\" — check it is not galvanized", "مفيش رسومات في الأوردر": "No drawings in the order", "أكتر من المطلوب:": "More than ordered:", "اتسلّم أكتر من اللي اتسجّل إنتاجه": "Delivered more than recorded production", "من غير ميعاد وصول": "with no arrival date", "مفيش أوردرات محتاجة متابعة هنا": "No orders need attention here", "أوردرات محتاجة متابعة": "Orders needing attention", "الأوردرات المفتوحة اللي محتاجة قرار أو بيانات. عاجل = متأخر، موقوف، أكتر من المطلوب، أو بدأ ووقف (مفيش إنتاج ولا جلفنة ولا فحص ولا تسليم متسجّل من": "Open orders that need a decision or data. Urgent = late, on hold, more than ordered, or started then stalled (no production, galvanizing, QC or delivery recorded for", "أيام أو أكتر). كل ده محسوب من الحركات، ومفيش حاجة بتتغيّر لوحدها. اضغط على الأوردر لتفاصيله، أو \"✎ كمّل البيانات\" لتعديله.": "days or more). All of this is computed from the movements; nothing changes by itself. Click an order for details, or \"✎ Complete the data\" to edit it."});
+Object.assign(DICT,{"لسه ماتحددش": "TBC", "مفيش تاريخ تسليم مطلوب (الأوردر مش هيبان متأخر أبدًا)": "No required delivery date (the order will never show as late)", "مفيش عميل": "No client", "كمّلهم، أو اضغط تاني للحفظ كده.": "Fill them in, or click again to save as is."});
 var LET=/[ء-ي]/,AR=/[؀-ۿ]/;
 var keys=Object.keys(DICT).sort(function(a,b){return b.length-a.length});
 function esc(s){return s.replace(/[.*+?^${}()|[\]\\\/]/g,'\\$&')}
