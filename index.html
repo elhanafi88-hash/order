@@ -2064,51 +2064,119 @@ function loadPdfjs(){
   });return pdfP;
 }
 
-/* ---- read a production-order PDF: order no, date, title, raw materials ---- */
+/* ---- read a production-order PDF: order no, date, title, raw materials, drawings ---- */
 function pdoLines(pdf){
-  var out=[],p=Promise.resolve();
-  for(var i=1;i<=pdf.numPages;i++)(function(i){p=p.then(function(){return pdf.getPage(i).then(function(pg){return pg.getTextContent()}).then(function(tc){
-    var its=tc.items.filter(function(t){return t.str&&t.str.trim()}).map(function(t){return {s:t.str,x:t.transform[4],y:t.transform[5],w:t.width||0}});
-    its.sort(function(a,b){return b.y-a.y||a.x-b.x});
+  var out=[],p=Promise.resolve();out.pages=[];
+  function mul(a,b){return [a[0]*b[0]+a[2]*b[1],a[1]*b[0]+a[3]*b[1],a[0]*b[2]+a[2]*b[3],a[1]*b[2]+a[3]*b[3],a[0]*b[4]+a[2]*b[5]+a[4],a[1]*b[4]+a[3]*b[5]+a[5]]}
+  for(var i=1;i<=pdf.numPages;i++)(function(i){p=p.then(function(){return pdf.getPage(i).then(function(pg){var vp=pg.getViewport({scale:1});return pg.getTextContent().then(function(tc){
+    /* positions as the page is shown (rotated sheets too): x to the right, y down; z = font size, r = text not horizontal */
+    var its=tc.items.filter(function(t){return t.str&&t.str.trim()}).map(function(t){var m=mul(vp.transform,t.transform);return {s:t.str,x:m[4],y:m[5],w:t.width||0,z:Math.sqrt(m[2]*m[2]+m[3]*m[3]),r:Math.abs(m[1])>Math.abs(m[0])*.1}});
+    its.sort(function(a,b){return a.y-b.y||a.x-b.x});
     var rows=[];its.forEach(function(t){var r=rows[rows.length-1];if(r&&Math.abs(r.y-t.y)<=3)r.t.push(t);else rows.push({y:t.y,t:[t]})});
-    rows.forEach(function(r){r.t.sort(function(a,b){return a.x-b.x});var s='',px=null;r.t.forEach(function(t){if(px!==null&&t.x-px>1.5)s+=' ';s+=t.s;px=t.x+t.w});out.push({pg:i,s:s.replace(/\s+/g,' ').trim()})});
-  })})})(i);
+    rows.forEach(function(r){r.t.sort(function(a,b){return a.x-b.x});var s='',px=null;r.t.forEach(function(t){if(px!==null&&t.x-px>1.5)s+=' ';s+=t.s;px=t.x+t.w});out.push({pg:i,y:r.y,t:r.t,s:s.replace(/\s+/g,' ').trim()})});
+    out.pages.push({pg:i,W:vp.width,H:vp.height,t:its});
+  })})})})(i);
   return p.then(function(){return out});
+}
+/* drawing title of a sheet: the biggest text in the "DRAWING TITLE:" box (or in the bottom-right corner when the box has no label) */
+var PDO_SKIP=/DRAWING\s*(TITLE|NO)|PRODU?C?TION\s*DRAWING|QTY|^(Stone|fixing|System|Supplier|SCALE|DATE|DRAWN|CHECKED|APPROVED|REVISION|PLAN|ISOMETRIC|AKA|AKM|RAK)\b/i;
+function pdoTitle(P){
+  var dt=P.t.filter(function(t){return /DRAWING\s*TITLE/i.test(t.s)})[0];
+  var c=P.t.filter(function(t){return t!==dt&&!t.r&&/[A-Z]/i.test(t.s)&&!PDO_SKIP.test(t.s.trim())&&(dt?t.y>dt.y-2&&t.y<=dt.y+45&&t.x>=dt.x-40&&t.x<=dt.x+170:t.x>P.W*.75&&t.y>P.H*.75)});
+  if(!c.length)return '';
+  var b=c.reduce(function(a,t){return t.z>a.z?t:a});
+  return c.filter(function(t){return Math.abs(t.z-b.z)<.5&&Math.abs(t.y-b.y)<3}).sort(function(a,t){return a.x-t.x}).map(function(t){return t.s}).join(' ')
+    .replace(/\s*-\s*/g,'-').replace(/\s*&\s*/g,'&').replace(/\s*,\s*/g,',').replace(/\s+/g,' ').trim().toUpperCase();
+}
+/* one sheet, several drawings: "F-01&02&03" -> F-01, F-02, F-03 · "F-05&4A" -> F-05, F-4A · "F-08,E,F" -> F-08-E, F-08-F · "F-08-A,B,C,D" -> F-08-A..D. l = the big sheet label printed over each drawing */
+function pdoParts(t){
+  var m=t.match(/^(.+?)((?:,[A-Z])+)$/),out=[];
+  if(m){var a=m[2].split(',').slice(1),b=m[1].match(/^(.*\d)-([A-Z])$/);
+    if(b)out.push({n:m[1],l:b[2]});a.forEach(function(x){out.push({n:(b?b[1]:m[1])+'-'+x,l:x})});return out}
+  var a2=t.replace(/(\d[A-Z]?)&/g,'$1\u0001').split('\u0001');if(a2.length<2)return [{n:t,l:''}];
+  var pre=(a2[0].match(/^(.*-)\d/)||['',''])[1];
+  a2.forEach(function(x,i){var l=(x.match(/(\d+[A-Z]?)$/)||['',''])[1];out.push({n:i&&!/^[A-Z]/.test(x)?pre+x:x,l:l})});
+  return out;
+}
+/* give each QTY on a multi-drawing sheet its drawing: the nearest sheet label above-left of it; if labels are missing, reading order */
+function pdoPick(qs,parts,T){
+  var L=parts.map(function(p){return T.filter(function(t){var s=t.s.trim().toUpperCase();return p.l&&!t.r&&t.z>=8.5&&(s===p.l||s.length>1&&p.n.slice(-s.length-1)==='-'+s)}).sort(function(a,b){return b.z-a.z})[0]});
+  var ok=L.every(Boolean),used={};
+  if(ok)qs.forEach(function(q){var bi=-1,bd=1e12;L.forEach(function(t,i){if(t.x>q.x+25||t.y>q.y+25)return;var d=(q.x-t.x)*(q.x-t.x)+(q.y-t.y)*(q.y-t.y);if(d<bd){bd=d;bi=i}});if(bi<0||used[bi])ok=false;used[bi]=1;q.k=bi});
+  if(!ok)qs.slice().sort(function(a,b){return Math.abs(a.y-b.y)>40?a.y-b.y:a.x-b.x}).forEach(function(q,i){q.k=i<parts.length?i:-1});
+  qs.sort(function(a,b){return (a.k<0?99:a.k)-(b.k<0?99:b.k)});
+}
+/* cut-length lists: profile from the title ("c-channel 41x21x2.5"), else from the page ("C-CHANEL 41X41X2.0" or the section dims + thickness) */
+function pdoProf(ttl,T){
+  var re=/(\d+(?:\.\d+)?)\s*X\s*(\d+(?:\.\d+)?)(?:\s*X\s*(\d+(?:\.\d+)?))?/i,m=ttl.match(re),a=[];
+  if(!m)T.some(function(t){return (m=t.s.match(/chann?el\s*(\d+(?:\.\d+)?)\s*X\s*(\d+(?:\.\d+)?)(?:\s*X\s*(\d+(?:\.\d+)?))?/i))});
+  var th=T.filter(function(t){return /^\d\.\d{1,2}$/.test(t.s.trim())})[0];
+  if(m)a=[m[1],m[2],m[3]];
+  else if(th){var nr=T.filter(function(t){return /^\d{2,3}$/.test(t.s.trim())&&Math.abs(t.x-th.x)+Math.abs(t.y-th.y)<150}),hz=nr.filter(function(t){return !t.r})[0],vt=nr.filter(function(t){return t.r})[0];if(hz&&vt)a=[hz.s.trim(),vt.s.trim()]}
+  if(a[0]&&!a[2]&&th)a[2]=th.s.trim();
+  return 'C-CH'+(a[0]?' '+a.filter(Boolean).join('x'):'');
+}
+/* every "QTY=n" / "QTY: n PCS" / "X=2500, QTY=4,Pcs" / "5MM THK, 12,Pcs" on a drawing sheet -> {type, code, qty, pg} */
+function pdoPage(P){
+  var qs=[],ttl=pdoTitle(P),m;
+  P.t.forEach(function(t){
+    if(/QTY/i.test(t.s)){var re=/(?:\bX\s*=\s*(\d+(?:\.\d+)?)\s*(MM)?\s*,?\s*)?\bQTY\s*[=:]?\s*(\d+(?:,\d{3})*)/gi;while((m=re.exec(t.s)))qs.push({x:t.x,y:t.y,q:+m[3].replace(/,/g,''),cut:m[1]?'X='+m[1]+(m[2]?'MM':''):''})}
+    else if((m=t.s.match(/^(.*[A-Z].*?)\s*,\s*(\d+)\s*,\s*PCS\b/i)))qs.push({x:t.x,y:t.y,q:+m[2],sub:m[1].trim().toUpperCase()});
+  });
+  qs=qs.filter(function(q){return q.q>0}).sort(function(a,b){return a.y-b.y||a.x-b.x});if(!qs.length)return [];
+  var parts=ttl?pdoParts(ttl):[],plain=qs.filter(function(q){return !q.cut&&!q.sub}),prof=/chann?el/i.test(ttl)?pdoProf(ttl,P.t):ttl;
+  if(parts.length>1){pdoPick(plain,parts,P.t);qs=plain.concat(qs.filter(function(q){return q.cut||q.sub}))}
+  return qs.map(function(q){
+    if(q.cut)return {type:prof,code:q.cut,qty:q.q,pg:P.pg};
+    if(q.sub)return {type:ttl,code:q.sub,qty:q.q,pg:P.pg};
+    return {type:'',code:parts.length>1&&q.k>=0?parts[q.k].n:ttl,qty:q.q,pg:P.pg};
+  });
 }
 function parsePdo(buf){
   return loadPdfjs().then(function(L){return L.getDocument({data:new Uint8Array(buf.slice(0))}).promise}).then(pdoLines).then(function(ls){
-    var r={no:'',date:'',title:'',mats:[],items:[]},inRaw=false,done=false,cand='';
+    var r={no:'',date:'',title:'',mats:[],items:[],scan:false},inRaw=false,done=false,cand=[],cov=0;
     ls.forEach(function(l){
       var m;
-      if((m=l.s.match(/^(.*?)[=:\s]*\bQTY\b\s*[=:]?\s*(\d[\d,]*)\s*(PCS|PC|NOS|NO|SETS?|UNITS?)?\b/i))&&!/^Sr\b|Quantity/i.test(l.s)){
-        var dim=m[1].replace(/[=:\s]+$/,'').trim(),q=parseInt(m[2].replace(/,/g,''),10);
-        if(q>0){r.items.push({dim:dim,qty:q});return}
-      }
-      if(!r.no&&(m=l.s.match(/PDO\s*\d*\s*No\.?\s*(\d{3,6})/i)))r.no=m[1];
+      if(cov&&l.pg!==cov)return;/* order data comes from the cover page only */
+      if(!r.no&&(m=l.s.match(/PDO\s*\d*\s*No\.?\s*(\d{3,6})/i))){r.no=m[1];cov=l.pg}
       if(!r.date&&(m=l.s.match(/PDO\s*\d*\s*Date\s*(\d{1,2})\/(\d{1,2})\/(\d{4})/i)))r.date=m[3]+'-'+p2(+m[1])+'-'+p2(+m[2]);
       if(!r.title&&(m=l.s.match(/RAW\s*MATERIALS\s+(.+)$/i))&&!/Quantity|Unit|Raw\s*Materials/i.test(m[1]))r.title=m[1].trim();
-      if(!r.title&&r.date&&!inRaw&&!/RAW\s*MATERIALS|PDO|PRODUCTION|DIVISION|^\*|^Sr\b/i.test(l.s)&&l.s.length>2)cand=l.s;
-      else if(!r.title&&cand&&/^RAW\s*MATERIALS\s*$/i.test(l.s))r.title=cand;
+      if(!r.title&&r.date&&!inRaw&&!/RAW\s*MATERIALS|PDO|PRODUCTION|DIVISION|^\*|^Sr\b/i.test(l.s)&&l.s.length>2)cand.push(l.s);
+      else if(!r.title&&cand.length&&/^RAW\s*MATERIALS\s*$/i.test(l.s))r.title=cand.join(' ').replace(/\s*\|\s*/g,' | ').replace(/\s+/g,' ').trim();
       if(done)return;
       if(/FINISHED\s*GOODS/i.test(l.s)&&inRaw){done=true;return}
       if(/^Sr\s+Code\s+Raw\s*Materials/i.test(l.s)){inRaw=true;return}
       if(!inRaw)return;
-      if((m=l.s.match(/^(\d{1,3})\s+(\d{3,7})\s+(.+?)\s+(\d[\d,]*(?:\.\d+)?)\s+([A-Za-z]{2,8})$/))){r.mats.push({code:m[2],name:m[3].trim(),required:parseFloat(m[4].replace(/,/g,'')),unit:m[5].toUpperCase()});return}
-      if(r.mats.length&&l.s.length<60&&!/^(Sr|Prepared|For\s)/i.test(l.s))r.mats[r.mats.length-1].name+=' '+l.s;
+      if((m=l.s.match(/^(\d{1,3})\s+(\d{3,7})\s+(.+?)\s+(\d[\d,]*(?:\.\d+)?)\s+([A-Za-z]{2,8})$/))){var nt=l.t.filter(function(t){return !/^\d+$/.test(t.s.trim())})[0];r.mats.push({code:m[2],name:m[3].trim(),required:parseFloat(m[4].replace(/,/g,'')),unit:m[5].toUpperCase(),nx:nt?nt.x:-99,ny:l.y});return}
+      /* a material name that wraps: next line, same column, right under it */
+      var lm=r.mats[r.mats.length-1];
+      if(lm&&l.s.length<60&&Math.abs(l.t[0].x-lm.nx)<6&&l.y-lm.ny<14&&lm.name.length<200){lm.name+=' '+l.s;lm.ny=l.y}
     });
+    r.mats.forEach(function(x){delete x.nx;delete x.ny});
+    r.scan=!r.no&&ls.filter(function(l){return l.pg===1}).map(function(l){return l.s}).join('').replace(/[^A-Za-z0-9]/g,'').length<200;
+    var seen={};
+    ls.pages.forEach(function(P){if(P.pg!==cov)r.items=r.items.concat(pdoPage(P))});
+    /* cut list title without thickness ("c-channel 41X41"): take it from the order's C-channel materials when they all agree */
+    r.items.forEach(function(d){var m=d.type.match(/^C-CH (\d+)x(\d+)$/),th={};if(!m)return;
+      r.mats.forEach(function(x){var k=x.name.match(/C[\s-]*Channel\s*(\d+)x(\d+)x\d+x(\d+(?:\.\d+)?)mm/i);if(k&&(k[1]===m[1]&&k[2]===m[2]||k[1]===m[2]&&k[2]===m[1]))th[k[3]]=1});
+      if(Object.keys(th).length===1)d.type+='x'+Object.keys(th)[0]});
+    /* the same title on another page (a 2nd drawing set) stays a separate row, marked with its page */
+    r.items.forEach(function(d){var k=(d.type+'|'+d.code).toLowerCase();if(!d.type&&!d.code)return;if(seen[k]&&seen[k]!==d.pg)d.code+=' (p'+d.pg+')';else seen[k]=seen[k]||d.pg});
     return r;
   });
 }
+function pdoNoFromName(nm){var m=String(nm||'').match(/(?:PDO|PO|PRODUCTION[\s_]*ORDER)[\s_#:.\-]*(\d{3,6})/i);return m?m[1]:''}
 function addMats(orderId,mats){
   var have={};D.mats.forEach(function(m){if(m.orderId===orderId)have[m.code+'|'+m.name]=1});
   var add=mats.filter(function(m){return !have[m.code+'|'+m.name]}),t=Date.now();
   return add.reduce(function(pr,m,i){return pr.then(function(){return persist('mats',{id:newId(),orderId:orderId,itemId:'',code:m.code,name:m.name,unit:m.unit,required:m.required,received:0,used:0,expected:'',reqDate:'',notes:'',createdAt:new Date(t+i).toISOString()})})},Promise.resolve()).then(function(){return add.length});
 }
+/* every QTY row becomes an item, duplicates included; only rows the order already has (same name and qty, e.g. the same PDF imported again) are skipped */
 function pdfItems(list,have){
-  var used={};(have||[]).forEach(function(it){used[(it.name||'').toLowerCase()]=1});
+  var used={};(have||[]).forEach(function(it){var k=(it.name||'').toLowerCase()+'|'+n(it.qty);used[k]=(used[k]||0)+1});
   var out=[],k=(have||[]).length;
-  list.forEach(function(d){k++;var code=d.dim||'',type=code?'':('D-'+String(k).padStart(2,'0')),nm=[type,code].filter(Boolean).join(' · ');
-    if(used[nm.toLowerCase()])return;used[nm.toLowerCase()]=1;
+  list.forEach(function(d){k++;var code=d.code||'',type=d.type||(code?'':('D-'+String(k).padStart(2,'0'))),nm=[type,code].filter(Boolean).join(' · '),key=nm.toLowerCase()+'|'+n(d.qty);
+    if(used[key]){used[key]--;return}
     out.push({id:'i'+newId(),type:type,code:code,name:nm,qty:d.qty,finish:'none'})});
   return out;
 }
@@ -2121,7 +2189,7 @@ function projOf(t){var seg=String(t||'').split('|').map(function(x){return x.tri
 var pdfNew=[];
 function newOrderFromPdf(f){
   return f.arrayBuffer().then(parsePdo).then(function(r){
-    if(!r.no)throw new Error('no');
+    if(!r.no){var e=new Error('no');e.scan=r.scan;throw e}
     var id=(D.orders.filter(function(o){return String(o.no)===r.no})[0]||{}).id,isNew=!id;
     if(isNew){id='pdo'+r.no;
       return persist('orders',{id:id,no:r.no,division:S.impdv||'steel',title:r.title||('PDO '+r.no),site:projOf(r.title),owner:'',pdoDate:r.date,due:'',startDate:'',prodEnd:'',prodDays:'',galvDays:'',finDays:'',notes:r.items.length?'اتسجّل تلقائي من ملف PDF (الخامات والرسومات). راجع اسم المشروع والتشطيب.':'اتسجّل تلقائي من ملف PDF (الخامات بس). راجع اسم المشروع، وضيف الايتمات (الرسومات).',status:'active',createdAt:new Date().toISOString(),items:pdfItems(r.items,[])}).then(function(){return [r,id,isNew,r.items.length]});
@@ -2135,7 +2203,12 @@ function newOrderFromPdf(f){
     }).catch(function(){}).then(function(){return addMats(id,r.mats)}).then(function(n){
       return (isNew?'اتعمل أوردر '+r.no+' · ':'الأوردر '+r.no+' موجود · ')+'اتضاف '+n+' خامة'+(ni?' و'+ni+' رسمة':'')+'.';
     });
-  }).catch(function(){return f.name+': معرفتش أقرا رقم الأوردر. تأكد إنه ملف PDO.'});
+  }).catch(function(e){
+    if(!e||e.message!=='no')return f.name+': معرفتش أقرا رقم الأوردر. تأكد إنه ملف PDO.';
+    /* scanned PDF (no text layer): create nothing, tell the user to enter it by hand; PDO no. from the file name if it has one */
+    var fn=pdoNoFromName(f.name),ex=fn&&D.orders.some(function(o){return String(o.no)===fn});
+    return f.name+': '+(e.scan?'الملف ده سكان (صورة) ومفيهوش نص السيستم يقدر يقراه':'معرفتش أقرا رقم الأوردر من جوه الملف')+(fn?' · رقم الأوردر من اسم الملف: '+fn:'')+(ex?'. الأوردر ده موجود في السيستم، راجع رسوماته وخاماته يدوي.':'. مااتعملش أوردر، سجّله يدوي من "+ أوردر جديد".');
+  });
 }
 function importPdfs(fl){
   fl=[].slice.call(fl||[]).filter(function(f){return /\.pdf$/i.test(f.name)});
