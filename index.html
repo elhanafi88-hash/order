@@ -2516,15 +2516,25 @@ function makeBackup(msg){
 function restoreBackup(file,msg){
   return file.text().then(function(t){var j=JSON.parse(t);if(!j||j.app!=='metaplex-steel'||!j.data)throw new Error('bad');return j}).then(function(j){
     var cnt={},files=j.files||{},have={};COLS.forEach(function(c){(D[c]||[]).forEach(function(r){have[c+'/'+r.id]=1})});
+    /* safety: skip records with no id, ids repeated inside the file, and an order whose number already exists under another id (plus its records), so a restore can never create a duplicate order */
+    var nos={},skipO={},skipped=0;D.orders.forEach(function(o){var k=normNo(o.no);if(k)nos[k]=o.id});
+    (j.data.orders||[]).forEach(function(o){if(!o||typeof o.id!=='string'||!o.id||have['orders/'+o.id])return;var k=normNo(o.no);if(k&&nos[k]&&nos[k]!==o.id){skipO[o.id]=1;return}if(k)nos[k]=o.id});
+    function take(c,r){
+      if(!r||typeof r.id!=='string'||!r.id){skipped++;return false}
+      var key=c+'/'+r.id;if(have[key])return false;
+      if(skipO[c==='orders'?r.id:r.orderId]){skipped++;return false}
+      have[key]=1;return true;
+    }
     var jobs=Promise.resolve(),added=0,nf=0;
-    COLS.forEach(function(c){if(c==='docs')return;(j.data[c]||[]).forEach(function(r){if(have[c+'/'+r.id])return;cnt[c]=(cnt[c]||0)+1;added++;jobs=jobs.then(function(){return persist(c,r)})})});
-    (j.data.docs||[]).forEach(function(d){if(have['docs/'+d.id])return;jobs=jobs.then(function(){
+    COLS.forEach(function(c){if(c==='docs')return;(j.data[c]||[]).forEach(function(r){if(!take(c,r))return;cnt[c]=(cnt[c]||0)+1;added++;jobs=jobs.then(function(){return persist(c,r)})})});
+    (j.data.docs||[]).forEach(function(d){if(!take('docs',d))return;jobs=jobs.then(function(){
       var f=files[d.assetId];if(!f||!as)return persist('docs',d).then(function(){added++});
       var bin=atob(f.data),u=new Uint8Array(bin.length);for(var i=0;i<bin.length;i++)u[i]=bin.charCodeAt(i);
       return as.upload(new Blob([u],{type:f.type||d.type||''}),{type:f.type||d.type||''}).then(function(r){var nd=Object.assign({},d,{assetId:r.id});D.docs.push(nd);nf++;added++;return persist('docs',nd)});
     })});
     if(msg)msg.textContent='جاري الاسترجاع...';
-    return jobs.then(function(){if(msg)msg.textContent=added?'✓ اترجع '+added+' سجل'+(nf?' و'+nf+' ملف':'')+'. البيانات اللي كانت موجودة فضلت زي ما هي.':'كل اللي في النسخة موجود أصلًا. مفيش حاجة اتغيرت.';render()});
+    var sk=skipped?' اتساب '+skipped+' سجل (رقم أوردر موجود قبل كده تحت سجل تاني، أو سجل من غير رقم).':'';
+    return jobs.then(function(){if(msg)msg.textContent=(added?'✓ اترجع '+added+' سجل'+(nf?' و'+nf+' ملف':'')+'. البيانات اللي كانت موجودة فضلت زي ما هي.':'كل اللي في النسخة موجود أصلًا. مفيش حاجة اتغيرت.')+sk;render()});
   }).catch(function(){if(msg)msg.textContent='الملف ده مش نسخة احتياطية من السيستم ده.'});
 }
 function openBackup(){
