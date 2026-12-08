@@ -403,7 +403,9 @@ function ordLabel(o){return (o.no||'')+' · '+(pj(o)||'')}
 
 /* ---------- storage ---------- */
 function lsLoad(){try{var j=JSON.parse(localStorage.getItem('mx-steel-v1')||'null')||window.MX_SEED||{};COLS.forEach(function(c){D[c]=j[c]||[]})}catch(e){}}
-function lsSave(){try{localStorage.setItem('mx-steel-v1',JSON.stringify(D))}catch(e){}}
+function lsSave(){try{localStorage.setItem('mx-steel-v1',JSON.stringify(D))}catch(e){console.error(e);notice('⚠ التعديل ما اتحفظش: مساحة المتصفح خلصت أو التخزين مقفول. خد نسخة احتياطية من زرار 💾 دلوقتي وماتقفلش الصفحة.')}}
+/* another tab of this browser saved: reload its data, so this tab does not write an old copy over it */
+window.addEventListener('storage',function(e){if(!usingDb&&e.key==='mx-steel-v1'&&e.newValue){lsLoad();sched()}});
 function enq(fn){chain=chain.then(fn).catch(function(e){notice('تعذر الحفظ. جرّب تاني بعد شوية.');console.error(e)});return chain}
 function persist(col,o){
   var id=o.id,data=Object.assign({},o);delete data.id;
