@@ -144,10 +144,11 @@
                 /* an event without the row: fetch only the recent window again, never the whole log */
                 else { clearTimeout(t); t = setTimeout(function () { C.load(SH.logAll ? "" : SH.logSince).catch(function () {}); }, 150); }
               })
-              .subscribe();
+              /* entries written between the first load and the subscription: load the window once more (kept by id, so no doubles) */
+              .subscribe(function (st) { if (st === "SUBSCRIBED" && !C.re) { C.re = 1; C.load(SH.logAll ? "" : SH.logSince).catch(function () {}); } });
             return function () { sb.removeChannel(ch); };
           }
-          var seq = 0;
+          var seq = 0, seq2 = 0;
           function load() {
             var my = ++seq;
             return fetchAll(col).then(function (rows) { if (my === seq) cb({ docs: asDocs(rows) }); },
@@ -157,7 +158,8 @@
           ch = sb.channel("docs-" + col)
             .on("postgres_changes", { event: "*", schema: "public", table: "docs", filter: "col=eq." + col },
               function () { clearTimeout(t); t = setTimeout(load, 150); })
-            .subscribe();
+            /* a change saved between the first load and the subscription would be missed: load once more when subscribed */
+            .subscribe(function (st) { if (st === "SUBSCRIBED" && !seq2) { seq2 = 1; load(); } });
           return function () { sb.removeChannel(ch); };
         }
       };
