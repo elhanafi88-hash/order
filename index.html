@@ -2040,7 +2040,7 @@ OFFICE_PDF_X.daily=function(P){
   function none(){P.T('None.',P.M,P.y()-4,{sz:9,c:'mute'});P.y(P.y()-18)}
   function nm(o){return String(o.no||'')+dSuf(o)}
   P.newPage(ttl,sub);
-  P.kpi([[wk?'Produced (week)':'Produced (day)',fq(T.pProd),'prod'],[wk?'Sent to galv. (week)':'Sent to galvanizing',fq(T.pGalv),'galv'],[wk?'Delivered (week)':'Delivered (day)',fq(T.pDeliv),'ok'],['Late orders',String(R.late.length),'late'],['Due in 7 days',String(R.due.length),'head'],['No movement '+STALL_DAYS+'+ days',String(R.stall.length),'galv'],['Open pcs remaining',fq(T.rem),'ink']]);
+  P.kpi([[wk?'Produced (week)':'Produced (day)',fq(T.pProd),'prod'],[wk?'Sent to galv. (week)':'Sent to galvanizing',fq(T.pGalv),'galv'],[wk?'Delivered (week)':'Delivered (day)',fq(T.pDeliv),'ok'],['Late orders',String(R.late.length),'late'],['Due in 7 days',String(R.due.length),'head'],['No movement '+STALL_DAYS+'+ days',String(R.stall.length),'galv'],['Not started '+STALL_DAYS+'+ days',String(R.nostart.length),'galv'],['Open pcs remaining',fq(T.rem),'ink']]);
   [['Produced',R.prod],['Sent to galvanizing',R.galv],['Delivered',R.deliv]].forEach(function(s){
     sec(s[0]+(wk?' this week':' today'),null);
     if(!s[1].length){none();return}
