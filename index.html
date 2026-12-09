@@ -406,10 +406,12 @@ function lsLoad(){try{var j=JSON.parse(localStorage.getItem('mx-steel-v1')||'nul
 function lsSave(){try{localStorage.setItem('mx-steel-v1',JSON.stringify(D))}catch(e){console.error(e);notice('⚠ التعديل ما اتحفظش: مساحة المتصفح خلصت أو التخزين مقفول. خد نسخة احتياطية من زرار 💾 دلوقتي وماتقفلش الصفحة.')}}
 /* another tab of this browser saved: reload its data, so this tab does not write an old copy over it */
 window.addEventListener('storage',function(e){if(!usingDb&&e.key==='mx-steel-v1'&&e.newValue){lsLoad();sched()}});
-function enq(fn){chain=chain.then(fn).catch(function(e){notice('تعذر الحفظ. جرّب تاني بعد شوية.');console.error(e)});return chain}
-function persist(col,o){
+function enq(fn,retry){chain=chain.then(fn).catch(function(e){if(e&&e.code==='conflict'&&retry){setTimeout(retry,0);return}notice(e&&e.code==='conflict'?CONFLICT_MSG:'تعذر الحفظ. جرّب تاني بعد شوية.');console.error(e)});return chain}
+function persist(col,o,opt){
+  if(STAMP[col])o.updatedAt=new Date().toISOString();
   var id=o.id,data=Object.assign({},o);delete data.id;
-  if(usingDb)return enq(function(){return db.doc(col+'/'+id).set(data)});
+  if(opt&&isStale(col,id,opt.expect)){if(opt.retry)setTimeout(opt.retry,0);else notice(CONFLICT_MSG);return Promise.resolve(false)}
+  if(usingDb)return enq(function(){return db.doc(col+'/'+id).set(data,opt?{expect:opt.expect}:undefined)},opt&&opt.retry&&function(){refetch(col,id).then(opt.retry,function(){notice(CONFLICT_MSG)})});
   var i=D[col].findIndex(function(x){return x.id===id});if(i>=0)D[col][i]=o;else D[col].push(o);
   lsSave();render();return Promise.resolve();
 }
@@ -417,8 +419,8 @@ function remove(col,id){
   if(usingDb)return enq(function(){return db.doc(col+'/'+id).delete()});
   D[col]=D[col].filter(function(x){return x.id!==id});lsSave();render();return Promise.resolve();
 }
-function notice(t){var e=$('notice');e.textContent=t;e.hidden=!t}
-function sched(){if(rt)return;rt=setTimeout(function(){rt=0;render()},0)}
+function notice(t){var e=$('notice');e.textContent=t;e.hidden=!t;e.removeAttribute('data-bk')}
+function sched(){if(rt)return;if(holdRender())return;rt=setTimeout(function(){rt=0;render()},0)}
 
 /* ---------- calculations ---------- */
 function Z(){return {prod:0,pack:0,sent:0,ret:0,pass:0,fail:0,deliv:0}}
@@ -675,7 +677,7 @@ function vOrders(){
     h('div',{class:'bar'},
       null,
       chips.map(function(c){return h('button',{class:'chip',type:'button','aria-pressed':String(!S.stage&&S.f===c[0]),onclick:function(){S.f=c[0];S.stage='';render()}},c[1])}),
-      st,clientSel('oc',S.oc,function(v){S.oc=v;render()}),h('input',{class:'in grow sp',id:'q',type:'search',placeholder:'دور برقم الأوردر أو اسم المشروع',value:S.q,'aria-label':'بحث',oninput:function(e){S.q=e.target.value;render('q')}})),
+      st,clientSel('oc',S.oc,function(v){S.oc=v;render()}),h('input',{class:'in grow sp',id:'q',type:'search',placeholder:'دور برقم الأوردر أو اسم المشروع',value:S.q,'aria-label':'بحث',oninput:function(e){S.q=e.target.value;debRender('q')}})),
     ordersTable(list)
   ];
 }
@@ -829,7 +831,7 @@ function openPlan(oid,iid){
     if(clean.reduce(function(a,b){return a+n(b.qty)},0)>qty){err.textContent='مجموع الدفعات أكبر من كمية الرسمة ('+fq(qty)+').';return}
     var ob=Object.assign({},o),dp=Object.assign({},o.dplan||{});
     if(clean.length)dp[iid]=clean.map(function(b){return {id:b.id||('b'+newId()),qty:n(b.qty),date:b.date}});else delete dp[iid];
-    ob.dplan=dp;persist('orders',ob);closeModal();
+    ob.dplan=dp;persist('orders',ob,{expect:o.updatedAt||''});closeModal();
   }
   draw();
   openModal('دفعات التسليم: '+o.no+' · '+it.name,h('div',null,
@@ -914,7 +916,7 @@ function vTracking(){
     h('select',{class:'in',id:'tm','aria-label':'فلتر الخامات',onchange:function(e){S.tm=e.target.value;render()}},mchips.map(function(c){return h('option',{value:c[0],selected:S.tm===c[0]?'selected':null},c[1])})),
     h('label',{class:'small-t','for':'th'},'الإيقاف:'),
     h('select',{class:'in',id:'th','aria-label':'فلتر الإيقاف',onchange:function(e){S.th=e.target.value;render()}},hchips.map(function(c){return h('option',{value:c[0],selected:S.th===c[0]?'selected':null},c[1])})),
-    h('input',{class:'in grow',id:'tq',type:'search',placeholder:'دور برقم الأوردر أو الاسم أو الرسمة',value:S.tq,'aria-label':'بحث',oninput:function(e){S.tq=e.target.value;render('tq')}}),
+    h('input',{class:'in grow',id:'tq',type:'search',placeholder:'دور برقم الأوردر أو الاسم أو الرسمة',value:S.tq,'aria-label':'بحث',oninput:function(e){S.tq=e.target.value;debRender('tq')}}),
     h('span',{class:'sp'}),
     h('button',{class:'btn',type:'button',title:'ملخص العملاء',onclick:function(){clientSummary()}},'👥 ملخص العملاء'),
     h('button',{class:'btn',type:'button',onclick:function(){S.rep='track';go('reports')}},'تصدير الشيت للمكتب'));
@@ -1080,11 +1082,11 @@ function stockDoc(code,div,name,unit){
   return s?Object.assign({},s,{division:sDiv(s),moves:(s.moves||[]).slice()}):{id:(div==='bracket'?'stB_':'st')+sk(code).replace(/[^\w-]/g,'_'),code:sk(code),division:div,name:name||'',unit:unit||'',qty:0,moves:[],createdAt:new Date().toISOString()};
 }
 /* one write per code per action, so two quick changes never overwrite each other */
-function moveStock(code,div,name,unit,delta,mv){
-  var s=stockDoc(code,div,name,unit);s.qty=r3(n(s.qty)+delta);
+function moveStock(code,div,name,unit,delta,mv,tries){
+  var was=stockOf(code,div),s=stockDoc(code,div,name,unit);s.qty=r3(n(s.qty)+delta);
   if(!s.name&&name)s.name=name;if(!s.unit&&unit)s.unit=unit;
   mv.qty=r3(delta);mv.date=mv.date||today();mv.at=new Date().toISOString();s.moves.push(mv);
-  return persist('stock',s);
+  return persist('stock',s,stockGuard(was,tries,function(){moveStock(code,div,name,unit,delta,mv,(tries||0)+1)}));
 }
 function returnToStock(list,why){
   var g={};
@@ -1130,7 +1132,7 @@ function vStore(){
     h('span',{class:'small-t'},'كل قسم ليه مخزنه وخاماته، وأوردرات القسم بتحجز من مخزنه بس.'));
   var bar=h('div',{class:'bar'},
     chips.map(function(c){return h('button',{class:'chip',type:'button','aria-pressed':String((S.sf||'all')===c[0]),onclick:function(){S.sf=c[0];render()}},c[1])}),
-    h('input',{class:'in grow',id:'sq',type:'search',placeholder:'دور بالكود أو اسم الخامة',value:S.sq||'','aria-label':'بحث',oninput:function(e){S.sq=e.target.value;render('sq')}}),
+    h('input',{class:'in grow',id:'sq',type:'search',placeholder:'دور بالكود أو اسم الخامة',value:S.sq||'','aria-label':'بحث',oninput:function(e){S.sq=e.target.value;debRender('sq')}}),
     h('button',{class:'btn primary',type:'button',onclick:function(){openStockNew()}},'+ خامة للمخزن'));
   var info=h('div',{class:'small-t',style:'margin:6px 0 10px'},'"في المخزن" = الكمية الحرة اللي لسه محدش حجزها. الحجز يدوي حسب الأولوية: اضغط "حجز لأوردر" واكتب كام لكل أوردر. اللي بيتحجز بيتخصم من المخزن ويتضاف للمتوفر في شيت الخامات.');
   var tiles=h('div',{class:'tiles',style:'margin-bottom:10px'},
@@ -1259,9 +1261,9 @@ function openAlloc(code,div,hint){
     if(!ch.length){closeModal();return}
     var tot=0;
     ch.forEach(function(c){var m=Object.assign({},c.m);m.fromStock=c.v;m.received=r3(n(m.received)+c.d);m.receipts=(m.receipts||[]).concat([{date:today(),qty:c.d,src:'store'}]);persist('mats',m);tot+=c.d});
-    var s=stockDoc(r.code,r.div,r.name,r.unit);s.qty=r3(n(s.qty)-tot);
+    (function put(tries){var was=stockOf(r.code,r.div),s=stockDoc(r.code,r.div,r.name,r.unit);s.qty=r3(n(s.qty)-tot);
     ch.forEach(function(c){var o=orderOf(c.m.orderId);s.moves.push({t:c.d>0?'alloc':'rel',qty:-c.d,date:today(),at:new Date().toISOString(),orderId:c.m.orderId,orderNo:o?o.no:'',matId:c.m.id})});
-    persist('stock',s);closeModal();
+    persist('stock',s,stockGuard(was,tries,function(){put((tries||0)+1)}))})();closeModal();
   }
   var t=h('table',{class:'atbl'},
     h('thead',null,h('tr',null,['الأوردر','المطلوب','التغطية بعد الحجز','الناقص بعده','كمية الحجز',''].map(function(c){return h('th',null,c)}))),
@@ -2000,6 +2002,7 @@ function openOrder(id){
     if(!no){err.textContent='اكتب رقم أمر الإنتاج.';return}
     if(!f.site.value.trim()&&!f.title.value.trim()){err.textContent='اكتب اسم المشروع.';return}
     if(D.orders.some(function(x){return normNo(x.no)===normNo(no)&&(!o||x.id!==o.id)})){err.textContent='رقم الأوردر ده موجود قبل كده.';return}
+    if(o&&isStale('orders',o.id,o.updatedAt||'')){err.textContent=CONFLICT_MSG;return}
     if(!its.length){err.textContent='ضيف رسمة واحدة على الأقل بنوعها أو عنوانها وكميتها.';return}
     if(o){/* a drawing that already has movements can't be dropped or cut below what was delivered: its records would vanish from every total */
       var M0=agg(),mv=M0[o.id]||{},bad=[];
@@ -2018,7 +2021,7 @@ function openOrder(id){
     ob.no=no;ob.pdoDate=f.pdate.value;ob.title=f.title.value.trim();ob.site=f.site.value.trim();ob.owner=f.owner.value.trim();ob.due=f.due.value;ob.notes=f.notes.value.trim();
     ob.startDate=f.start.value;ob.prodEnd=f.pe.value;ob.galvDays=f.gd.value===''?'':n(f.gd.value);ob.finDays=f.fdd.value===''?'':n(f.fdd.value);
     ob.priority=!!f.pri.checked;ob.client=f.client.value.trim();ob.items=its;ob.division=f.division.value;ob.status=o?f.status.value:'active';
-    persist('orders',ob);
+    persist('orders',ob,{expect:o?(o.updatedAt||''):null});
     var keep={};
     mats.forEach(function(m){
       if(!m.name.trim()||!(n(m.qty)>0))return;
@@ -2407,7 +2410,7 @@ function vFiles(){
     return !q||((d.name||'')+' '+(o.no||'')+' '+(o.title||'')).toLowerCase().indexOf(q)>=0});
   docs.sort(function(a,b){var oa=D.orders.filter(function(x){return x.id===a.orderId})[0]||{},ob=D.orders.filter(function(x){return x.id===b.orderId})[0]||{};return byNo(oa,ob)||(a.createdAt||'').localeCompare(b.createdAt||'')});
   var bar=h('div',{class:'bar'},
-    h('input',{class:'in grow',id:'fq',type:'search',placeholder:'دور باسم الملف أو رقم الأوردر',value:S.fq||'','aria-label':'بحث',oninput:function(e){S.fq=e.target.value;render('fq')}}),
+    h('input',{class:'in grow',id:'fq',type:'search',placeholder:'دور باسم الملف أو رقم الأوردر',value:S.fq||'','aria-label':'بحث',oninput:function(e){S.fq=e.target.value;debRender('fq')}}),
     h('span',{class:'sp'}),
     canSet?h('button',{class:'btn',type:'button',onclick:function(){UNL=false;persist('settings',{id:'pin',hash:'',createdAt:new Date().toISOString()})}},'غيّر الرقم السري'):null,
     h('button',{class:'btn',type:'button',onclick:function(){UNL=false;render()}},'قفل'));
@@ -2593,13 +2596,14 @@ function makeBackup(msg){
   if(msg)msg.textContent='جاري تجهيز النسخة...';
   return docs.reduce(function(pr,d,i){return pr.then(function(){
     if(!d.assetId)return;if(msg)msg.textContent='جاري تجهيز الملفات '+(i+1)+'/'+docs.length+'...';
-    return fetch('/_blob/'+d.assetId).then(function(r){if(!r.ok)throw 0;return r.blob()}).then(function(b){return b64(b).then(function(x){out.files[d.assetId]={type:b.type||d.type||'',data:x}})}).catch(function(){miss++});
+    return blobOf(d.assetId).then(function(b){return b64(b).then(function(x){out.files[d.assetId]={type:b.type||d.type||'',data:x}})}).catch(function(){miss++});
   })},Promise.resolve()).then(function(){
     var name='METAPLEX_backup_'+today()+'.json';
     return dl.save({filename:name,data:new Blob([JSON.stringify(out)],{type:'application/json'})}).then(function(){
       try{localStorage.setItem('mx-lastbackup',new Date().toISOString())}catch(e){}
       var nO=out.data.orders.length,nF=Object.keys(out.files).length;
-      if(msg)msg.textContent='✓ اتحفظت النسخة: '+name+' ('+nO+' أوردر، '+nF+' ملف'+(miss?'، '+miss+' ملف مقدرتش أقراه':'')+'). احتفظ بيها في مكان أمان.';
+      if(msg){msg.textContent='✓ اتحفظت النسخة: '+name+' — '+nO+' أوردر · '+nF+' ملف اتحفظ'+(miss?' · ⚠ '+miss+' ملف ناقص (مش موجود على الجهاز ده)':'')+'. احتفظ بيها في مكان أمان.';if(miss)msg.className='msg warn'}
+      if($('notice').hasAttribute('data-bk'))notice('');updBackupBtn();
       render();
     });
   }).catch(function(){if(msg)msg.textContent='تعذر حفظ النسخة.'});
@@ -2616,16 +2620,17 @@ function restoreBackup(file,msg){
       if(skipO[c==='orders'?r.id:r.orderId]){skipped++;return false}
       have[key]=1;return true;
     }
-    var jobs=Promise.resolve(),added=0,nf=0;
+    var jobs=Promise.resolve(),added=0,nf=0,nmiss=0;
     COLS.forEach(function(c){if(c==='docs')return;(j.data[c]||[]).forEach(function(r){if(!take(c,r))return;cnt[c]=(cnt[c]||0)+1;added++;jobs=jobs.then(function(){return persist(c,r)})})});
     (j.data.docs||[]).forEach(function(d){if(!take('docs',d))return;jobs=jobs.then(function(){
-      var f=files[d.assetId];if(!f||!as)return persist('docs',d).then(function(){added++});
+      var f=files[d.assetId];if(!f||!as){if(d.assetId)nmiss++;return persist('docs',d).then(function(){added++})}
       var bin=atob(f.data),u=new Uint8Array(bin.length);for(var i=0;i<bin.length;i++)u[i]=bin.charCodeAt(i);
-      return as.upload(new Blob([u],{type:f.type||d.type||''}),{type:f.type||d.type||''}).then(function(r){var nd=Object.assign({},d,{assetId:r.id});D.docs.push(nd);nf++;added++;return persist('docs',nd)});
+      return as.upload(new Blob([u],{type:f.type||d.type||''}),{type:f.type||d.type||''}).then(function(r){var nd=Object.assign({},d,{assetId:r.id});D.docs.push(nd);nf++;added++;return persist('docs',nd)},
+        function(){nmiss++;return persist('docs',d).then(function(){added++})});
     })});
     if(msg)msg.textContent='جاري الاسترجاع...';
     var sk=skipped?' اتساب '+skipped+' سجل (رقم أوردر موجود قبل كده تحت سجل تاني، أو سجل من غير رقم).':'';
-    return jobs.then(function(){if(msg)msg.textContent=(added?'✓ اترجع '+added+' سجل'+(nf?' و'+nf+' ملف':'')+'. البيانات اللي كانت موجودة فضلت زي ما هي.':'كل اللي في النسخة موجود أصلًا. مفيش حاجة اتغيرت.')+sk;render()});
+    return jobs.then(function(){if(msg)msg.textContent=(added?'✓ اترجع '+added+' سجل'+(cnt.orders?' ('+cnt.orders+' أوردر)':'')+(nf?' و'+nf+' ملف':'')+'. البيانات اللي كانت موجودة فضلت زي ما هي.':'كل اللي في النسخة موجود أصلًا. مفيش حاجة اتغيرت.')+(nmiss?' ⚠ '+nmiss+' ملف مكانش في النسخة أو تعذر حفظه (السجل اترجع من غيره).':'')+sk;render()});
   }).catch(function(){if(msg)msg.textContent='الملف ده مش نسخة احتياطية من السيستم ده.'});
 }
 function openBackup(){
@@ -2640,7 +2645,7 @@ function openBackup(){
       h('button',{class:'btn primary',type:'button',onclick:function(){makeBackup(msg)}},'💾 حمّل نسخة احتياطية دلوقتي'),
       h('button',{class:'btn',type:'button',onclick:function(){fi.click()}},'↩ استرجاع من نسخة'),fi),
     h('div',{class:'small-t'},'الاسترجاع بيضيف اللي في النسخة ومش موجود عندك، ومش بيمسح ولا بيغيّر حاجة موجودة.'),
-    msg,h('div',{class:'actions'},h('button',{class:'btn',type:'button',onclick:closeModal},'إغلاق'))));
+    msg,h('div',{class:'actions'},h('button',{class:'btn',type:'button',onclick:openSettings},usingDb?'⚙ إعدادات التخزين المشترك':'⚙ شغّل التخزين المشترك (كل الأجهزة على نفس البيانات)')),h('div',{class:'actions'},h('button',{class:'btn',type:'button',onclick:closeModal},'إغلاق'))));
 }
 $('btn-backup').addEventListener('click',openBackup);
 $('btn-office').addEventListener('click',function(){S.rep='office';go('reports')});
@@ -2669,8 +2674,7 @@ function boot(d,dwn){
         function(){notice('فقد الاتصال بالتخزين. حدّث الصفحة.')});
     });
   }else{lsLoad();try{if(navigator.storage&&navigator.storage.persist)navigator.storage.persist()}catch(e){}
-    var lb=lastBackup(),old=!lb||(Date.now()-Date.parse(lb))>2*864e5;
-    notice(old?'خد نسخة احتياطية من زرار 💾 فوق'+(lb?' (آخر نسخة '+fd(lb.slice(0,10))+')':'')+'.':'')}
+    bkNotice()}
   render();
 }
 /* Used by purchase-pdf.js: keep a copy of a purchase request in the order's files. */
@@ -2682,6 +2686,217 @@ window.MX_APP={saveDoc:function(orderId,blob,name,kind,note){
     D.docs.push(rec);return persist('docs',rec);
   });
 }};
+/* ===== INFRA: data safety (optimistic save check) ===== */
+/* orders and stock carry updatedAt; a save that started from an older copy is refused instead of overwriting someone else's work */
+var STAMP={orders:1,stock:1};
+var CONFLICT_MSG='حد تاني عدّل الأوردر ده، افتحه تاني.';
+var CONFLICT_STOCK='حد تاني عدّل رصيد الخامة دي في نفس الوقت. افتح المخزن تاني وراجع الرصيد.';
+/* expect: the updatedAt the edit started from; null = the record must not exist yet */
+function isStale(col,id,expect){
+  if(expect===undefined)return false;
+  var cur=(D[col]||[]).filter(function(x){return x.id===id})[0];
+  if(expect===null)return !!cur;
+  if(!cur)return true;
+  return (cur.updatedAt||'')!==(expect||'');
+}
+/* after a refused save in shared mode: load the latest copy of that one record into D */
+function refetch(col,id){
+  var d=db&&db.doc(col+'/'+id);
+  if(!d||typeof d.get!=='function')return Promise.reject(new Error('no get'));
+  return d.get().then(function(r){
+    D[col]=(D[col]||[]).filter(function(x){return x.id!==id});
+    if(r)D[col].push(Object.assign({},r,{id:id}));
+  });
+}
+/* Stock: qty is a running balance and every change also appends a move to the same record, so qty and moves are always written together.
+   The risk in shared mode is a whole-record overwrite (both the move and its qty get lost), which recomputing qty from moves cannot fix,
+   and old records may have a qty without moves. So instead the save only goes through if nobody changed the record since it was read;
+   if somebody did, the change is re-applied on the latest copy (up to 3 times). */
+function stockGuard(was,tries,again){
+  return {expect:was?(was.updatedAt||''):null,retry:(tries||0)<3?again:function(){notice(CONFLICT_STOCK)}};
+}
+
+/* ===== INFRA: typing and remote changes ===== */
+/* search boxes: render 250 ms after the last key instead of on every key */
+var debT=0;
+function debRender(id){clearTimeout(debT);debT=setTimeout(function(){debT=0;var a=document.activeElement;render(a&&a.id===id?id:undefined)},250)}
+/* a change from another device or tab waits while someone is typing in the page (Entry quantities etc.) and is shown after they leave the field */
+var rHold=false,rPtr=false;
+function inViewInput(){
+  var a=document.activeElement,v=$('view');
+  if(!a||!v||a===v||!v.contains(a))return false;
+  if(a.tagName==='TEXTAREA'||a.tagName==='SELECT')return true;
+  return a.tagName==='INPUT'&&!/^(checkbox|radio|button|submit|reset|file|range|color)$/i.test(a.type||'');
+}
+function holdRender(){if(inViewInput()){rHold=true;return true}return false}
+function flushHold(){if(!rHold||rPtr||inViewInput())return;rHold=false;sched()}
+$('view').addEventListener('focusout',function(){setTimeout(flushHold,0)});
+document.addEventListener('pointerdown',function(){rPtr=true},true);
+['pointerup','pointercancel'].forEach(function(ev){document.addEventListener(ev,function(){rPtr=false;setTimeout(flushHold,0)},true)});
+
+/* ===== INFRA: backup files and reminder ===== */
+/* a file's content as a Blob: from the file store first (works on the public site), then the old /_blob/ address */
+function blobOf(id){
+  var src=[];if(as&&typeof as.get==='function')src.push(as);if(localAs!==as)src.push(localAs);
+  return src.reduce(function(p,s){return p.then(function(b){return b||Promise.resolve().then(function(){return s.get(id)}).catch(function(){return null})})},Promise.resolve(null)).then(function(b){
+    if(b)return b;
+    return fetch('/_blob/'+id).then(function(r){if(!r.ok)throw new Error('bad');return r.blob()});
+  });
+}
+/* whole days since the last backup on this device (by local date); -1 = never */
+function bkDays(){
+  var lb=lastBackup();if(!lb)return -1;var t=new Date(lb);if(isNaN(t))return -1;
+  return Math.max(0,dayDiff(today(),t.getFullYear()+'-'+p2(t.getMonth()+1)+'-'+p2(t.getDate())));
+}
+function updBackupBtn(){
+  var b=$('btn-backup');if(!b)return;var d=bkDays(),o=b.querySelector('.bk-age');if(o)o.remove();
+  if(d<0||d>2)b.appendChild(h('span',{class:'bk-age',style:'color:var(--late);font-weight:700'},' ⚠ '+(d<0?'مفيش نسخة':d+' '+(d>10?'يوم':'أيام'))));
+}
+/* local mode: strong notice after 2 days without a backup (as before), a gentle one once a day otherwise; clicking it opens the backup window */
+function bkNotice(){
+  var lb=lastBackup(),old=!lb||(Date.now()-Date.parse(lb))>2*864e5,d=bkDays();
+  notice(old?'خد نسخة احتياطية من زرار 💾 فوق'+(lb?' (آخر نسخة '+fd(lb.slice(0,10))+')':'')+'.':(d>0?'💡 لسه ماخدتش نسخة احتياطية النهارده. اضغط هنا أو على 💾 لما تخلص شغل اليوم.':''));
+  if(old||d>0)$('notice').setAttribute('data-bk','1');
+}
+$('notice').addEventListener('click',function(){if(this.hasAttribute('data-bk'))openBackup()});
+updBackupBtn();setInterval(updBackupBtn,36e5);
+
+/* ===== INFRA: shared storage settings (Supabase) ===== */
+function sbStored(){try{var c=JSON.parse(localStorage.getItem('mx-supabase')||'null');return c&&c.url?c:null}catch(e){return null}}
+function sbCheck(url,key){
+  if(!/^https:\/\/[^\s\/]+\.[^\s\/]+$/.test(url))return 'الرابط لازم يبقى زي https://xxxx.supabase.co (من غير أي حاجة بعده).';
+  if(!key)return 'حط مفتاح anon public.';
+  if(/^sb_secret_/.test(key))return 'ده المفتاح السري (secret). استخدم مفتاح anon public أو publishable بس.';
+  if(/^eyJ/.test(key)){try{var p=JSON.parse(atob(key.split('.')[1].replace(/-/g,'+').replace(/_/g,'/')));if(p.role==='service_role')return 'ده مفتاح service_role السري. استخدم مفتاح anon public بس.'}catch(e){return 'المفتاح مش كامل. انسخه تاني.'}}
+  else if(!/^sb_publishable_/.test(key))return 'المفتاح مش شكله صح. انسخ مفتاح anon public.';
+  return '';
+}
+function sbTest(url,key){
+  if(!window.supabase||!window.supabase.createClient)return Promise.resolve({ok:false,t:'مكتبة Supabase ما اتحملتش. اتأكد من الإنترنت وحدّث الصفحة.'});
+  var c;try{c=window.supabase.createClient(url,key,{auth:{persistSession:false,autoRefreshToken:false,detectSessionInUrl:false}})}catch(e){return Promise.resolve({ok:false,t:'الرابط أو المفتاح غلط.'})}
+  return Promise.resolve(c.from('docs').select('id',{head:true,count:'exact'})).then(function(r){
+    var e=r&&r.error;if(!e)return {ok:true,t:'✓ الاتصال تمام وجدول البيانات موجود.'};
+    var m=String(e.message||'')+' '+String(e.code||'');
+    if(e.code==='42501'||/permission denied/i.test(m))return {ok:true,t:'✓ الاتصال تمام، والبيانات مقفولة على الموظفين المسجلين.'};
+    if(e.code==='42P01'||e.code==='PGRST205'||/does not exist|could not find the table/i.test(m))return {ok:false,t:'الاتصال تمام بس جدول البيانات مش موجود: شغّل setup.sql الأول (الخطوة 2).'};
+    if(/api key|jwt|401/i.test(m)||r.status===401)return {ok:false,t:'المفتاح غلط. انسخ مفتاح anon public تاني.'};
+    return {ok:false,t:'تعذر الاتصال: '+(e.message||e.code||'')};
+  },function(){return {ok:false,t:'تعذر الاتصال. اتأكد من الرابط والإنترنت.'}});
+}
+function openSettings(){
+  var sh=window.MX_SHARED||{},cfg=sbStored();
+  var u=inp('sb-url','url',cfg?cfg.url:'',{placeholder:'https://xxxx.supabase.co',dir:'ltr',spellcheck:'false'}),
+      k=inp('sb-key','text',cfg?cfg.anonKey:'',{placeholder:'eyJ… / sb_publishable_…',dir:'ltr',spellcheck:'false'});
+  var msg=h('div',{class:'msg',role:'status',style:'color:inherit'}),sqlBox=h('div');
+  function vals(){return {url:u.value.trim().replace(/\/+$/,''),anonKey:k.value.trim()}}
+  var why={nolib:'مكتبة Supabase ما اتحملتش (الإنترنت؟).',badcfg:'الرابط أو المفتاح غلط.',local:'مفتوحة بـ ?local=1 (بيانات الجهاز ده بس).'};
+  var state=usingDb&&sh.active?h('b',{style:'color:var(--ok)'},'مشترك ✓ ',h('span',{dir:'ltr'},sh.url),sh.signedIn?' (مسجّل دخول)':' (مش مسجّل دخول)'):
+    (sh.configured?h('b',{style:'color:var(--late)'},'الإعدادات موجودة بس التخزين المشترك مش شغال: '+(why[sh.error]||'')):h('b',null,'محلي: البيانات محفوظة في المتصفح ده بس'));
+  var site=location.origin+location.pathname;
+  var steps=h('ol',{class:'small-t',style:'line-height:1.9;padding-inline-start:20px;margin:6px 0'},
+    h('li',null,'اعمل حساب مجاني على supabase.com، وبعدين New project (اختار أقرب منطقة، واحفظ باسورد قاعدة البيانات عندك).'),
+    h('li',null,'من SQL Editor ← New query: الصق محتوى ملف setup.sql (زرار "📋 اعرض setup.sql" تحت) واضغط Run.'),
+    h('li',null,'في نفس المكان ضيف إيميل كل موظف: ',h('code',{dir:'ltr'},"insert into public.staff (email) values ('name@company.com');")),
+    h('li',null,'من Authentication ← URL Configuration: حط رابط الموقع ده في Site URL وفي Redirect URLs: ',h('code',{dir:'ltr'},site)),
+    h('li',null,'من Project Settings ← API: انسخ Project URL ومفتاح anon public (مش service_role ومش secret) وحطهم هنا.'),
+    h('li',null,'اضغط "جرّب الاتصال"، وبعدين "احفظ وشغّل التخزين المشترك". الصفحة هتفتح تاني وتطلب تسجيل دخول بالإيميل.'),
+    h('li',null,'من الجهاز اللي عليه البيانات: بعد تسجيل الدخول افتح هنا تاني واضغط "ارفع بيانات الجهاز ده للتخزين المشترك".'),
+    h('li',null,'على كل جهاز تاني: افتح الموقع، حط نفس الرابط والمفتاح هنا، وسجّل دخول.'));
+  var off=null;
+  if(cfg){var armed=false;off=h('button',{class:'btn danger',type:'button',onclick:function(){
+    if(!armed){armed=true;off.textContent='اضغط تاني للتأكيد';return}
+    try{localStorage.removeItem('mx-supabase')}catch(e){}location.reload();
+  }},'ارجع للوضع المحلي على الجهاز ده')}
+  var mig=null;
+  if(usingDb&&db&&typeof db.insertNew==='function'){
+    var src=localSource(),mo=h('div',{class:'msg',role:'status',style:'color:inherit;white-space:pre-line'}),mb;
+    var cnt=src?Object.keys(src).filter(function(c){return Array.isArray(src[c])}).map(function(c){return c+' '+src[c].length}).join(' · '):'';
+    mb=h('button',{class:'btn primary',type:'button',disabled:src?null:true,onclick:function(){migrateLocal(mo,mb)}},'ارفع بيانات الجهاز ده للتخزين المشترك');
+    mig=h('div',{style:'margin-top:14px;border-top:1px solid var(--line);padding-top:10px'},
+      h('b',null,'نقل البيانات من الجهاز ده'),
+      h('div',{class:'small-t'},src?'على الجهاز ده: '+cnt:'مفيش بيانات محفوظة على الجهاز ده.'),
+      h('div',{class:'small-t'},'بيرفع كل سجل وملف مش موجود في التخزين المشترك. أي سجل موجود هناك بنفس الرقم بيتساب زي ما هو (مفيش حاجة بتتمسح أو بتتكتب فوقها)، وبيانات الجهاز نفسها بتفضل زي ما هي. تقدر تدوس تاني بأمان.'),
+      h('div',{class:'actions'},mb),mo);
+  }
+  openModal('⚙ الإعدادات: التخزين المشترك',h('div',null,
+    h('div',{class:'bar'},h('span',null,'الوضع دلوقتي: '),state),
+    h('div',{class:'small-t',style:'margin:6px 0'},'التخزين المشترك بيخلي كل الأجهزة تشوف نفس البيانات لحظيًا، ومحدش يقدر يفتحها غير الموظفين المسجلين. لو مش متظبط، كل متصفح بيحفظ نسخته لوحده.'),
+    sh.source==='code'?h('div',{class:'small-t'},'الإعدادات مكتوبة في ملف index.html. اللي هتحطه هنا بيتقدّم عليها على الجهاز ده بس.'):null,
+    steps,
+    h('div',{class:'grid'},fld('Project URL',u,true),fld('مفتاح anon public',k,true)),
+    msg,
+    h('div',{class:'actions'},
+      h('button',{class:'btn',type:'button',onclick:function(){var v=vals(),e=sbCheck(v.url,v.anonKey);if(e){msg.textContent=e;return}msg.textContent='جاري التجربة...';sbTest(v.url,v.anonKey).then(function(r){msg.textContent=r.t})}},'جرّب الاتصال'),
+      h('button',{class:'btn primary',type:'button',onclick:function(){var v=vals(),e=sbCheck(v.url,v.anonKey);if(e){msg.textContent=e;return}
+        try{localStorage.setItem('mx-supabase',JSON.stringify(v))}catch(x){msg.textContent='تعذر الحفظ في المتصفح.';return}
+        msg.textContent='✓ اتحفظ. الصفحة هتفتح تاني...';setTimeout(function(){location.reload()},400)}},'احفظ وشغّل التخزين المشترك'),
+      off),
+    h('div',{class:'small-t'},'بيانات الجهاز ده المحلية مش بتتمسح لما تشغّل التخزين المشترك. لو حصلت مشكلة افتح الموقع بـ ?local=1 في آخر الرابط عشان تشوف بيانات الجهاز.'),
+    h('div',{class:'actions'},h('button',{class:'btn',type:'button',onclick:function(){
+      sqlBox.textContent='جاري التحميل...';
+      fetch('setup.sql').then(function(r){if(!r.ok)throw 0;return r.text()}).then(function(t){sqlBox.textContent='';sqlBox.appendChild(h('textarea',{readonly:'',dir:'ltr',rows:'10',style:'width:100%;font:12px monospace','aria-label':'setup.sql',onfocus:function(e){e.target.select()}},t))},function(){sqlBox.textContent='تعذر تحميل setup.sql. خده من ملفات الموقع على GitHub.'});
+    }},'📋 اعرض setup.sql')),sqlBox,
+    mig,
+    h('div',{class:'actions'},h('button',{class:'btn',type:'button',onclick:closeModal},'إغلاق'))),true);
+}
+function localSource(){try{var j=JSON.parse(localStorage.getItem('mx-steel-v1')||'null');return j&&typeof j==='object'?j:null}catch(e){return null}}
+/* upload this device's records (every collection found locally, so new ones like log or issues are included) and files; ids that already exist in the shared storage are never overwritten */
+function migrateLocal(out,btn){
+  var src=localSource(),sh=window.MX_SHARED||{};
+  if(!src){out.textContent='مفيش بيانات محفوظة على الجهاز ده.';return Promise.resolve()}
+  if(!usingDb||!db||typeof db.insertNew!=='function'){out.textContent='شغّل التخزين المشترك الأول.';return Promise.resolve()}
+  if(!sh.signedIn){out.textContent='سجّل دخول الأول من زرار "🔒 دخول الموظفين".';return Promise.resolve()}
+  function rank(c){return c==='orders'?0:(c==='docs'?2:1)}
+  var cols=Object.keys(src).filter(function(c){return Array.isArray(src[c])}).sort(function(a,b){return rank(a)-rank(b)||a.localeCompare(b)});
+  /* an order number that already exists in the shared storage under another record: skip that order and its records, so no duplicate order is created */
+  var nos={},skipO={},have={};(D.orders||[]).forEach(function(o){var k=normNo(o.no);if(k)nos[k]=o.id});
+  (src.orders||[]).forEach(function(o){if(!o||typeof o.id!=='string')return;var k=normNo(o.no);if(k&&nos[k]&&nos[k]!==o.id)skipO[o.id]=1});
+  (D.docs||[]).forEach(function(d){have[d.id]=1});
+  var total=0,done=0,per={},F={up:0,miss:0};cols.forEach(function(c){total+=src[c].length;per[c]={add:0,had:0,skip:0}});
+  function prog(c){out.textContent='جاري الرفع... '+done+'/'+total+' ('+c+')'}
+  btn.disabled=true;
+  var p=Promise.resolve();
+  cols.forEach(function(c){
+    var ok=[],seen={};
+    src[c].forEach(function(r){
+      if(!r||typeof r.id!=='string'||!r.id||seen[r.id]||skipO[c==='orders'?r.id:r.orderId]){per[c].skip++;done++;return}
+      seen[r.id]=1;ok.push(r);
+    });
+    p=p.then(function(){
+      var rows=[],q=Promise.resolve();
+      ok.forEach(function(r){q=q.then(function(){
+        var data=Object.assign({},r);delete data.id;
+        if(c!=='docs'||!r.assetId){rows.push({id:r.id,data:data});return}
+        if(have[r.id]){per[c].had++;done++;return}/* already there: don't upload its file again */
+        done++;prog(c);
+        return Promise.resolve().then(function(){return localAs.get(r.assetId)}).catch(function(){return null}).then(function(b){
+          if(!b||!as){F.miss++;rows.push({id:r.id,data:data});return}
+          return as.upload(b,{type:b.type||r.type||''}).then(function(x){data.assetId=x.id;F.up++;rows.push({id:r.id,data:data})},function(){F.miss++;rows.push({id:r.id,data:data})});
+        });
+      })});
+      return q.then(function(){
+        var parts=[];for(var i=0;i<rows.length;i+=100)parts.push(rows.slice(i,i+100));
+        return parts.reduce(function(pp,part){return pp.then(function(){prog(c);return db.insertNew(c,part).then(function(ids){
+          per[c].add+=ids.length;per[c].had+=part.length-ids.length;if(c!=='docs')done+=part.length;else done+=part.filter(function(x){return !x.data.assetId}).length;prog(c)})})},Promise.resolve());
+      });
+    });
+  });
+  function sum(){
+    var L=[],A=0,H=0,S=0;
+    cols.forEach(function(c){var x=per[c];A+=x.add;H+=x.had;S+=x.skip;if(x.add||x.had||x.skip)L.push(c+': '+x.add+' اتضاف · '+x.had+' كان موجود'+(x.skip?' · '+x.skip+' اتساب':''))});
+    return L.join('\n')+'\n'+'الملفات: '+F.up+' اترفع'+(F.miss?' · '+F.miss+' ملف مش لاقيه على الجهاز ده (السجل اترفع من غيره)':'')+(S?'\n'+'اتساب: سجل من غير رقم، أو أوردر رقمه موجود في التخزين المشترك تحت سجل تاني (مع تسجيلاته).':'');
+  }
+  return p.then(function(){
+    try{localStorage.setItem('mx-migrated-at',new Date().toISOString())}catch(e){}
+    out.textContent='✓ خلص الرفع.'+'\n'+sum();
+  },function(e){console.error(e);out.textContent='وقف الرفع بسبب خطأ'+(e&&e.message?' ('+e.message+')':'')+'. اللي اترفع اترفع، ودوس تاني يكمّل الباقي من غير تكرار.'+'\n'+sum()}).then(function(){btn.disabled=false});
+}
+(function(){
+  var b=$('btn-backup');if(b)b.insertAdjacentElement('afterend',h('button',{class:'btn',id:'btn-settings',type:'button',onclick:openSettings},'⚙ الإعدادات'));
+  var sh=window.MX_SHARED;if(!sh||!sh.configured)return;
+  if(!sh.active&&sh.error!=='local')setTimeout(function(){notice('⚠ التخزين المشترك مش شغال دلوقتي'+(sh.error==='nolib'?' (مكتبة Supabase ما اتحملتش، اتأكد من الإنترنت)':'')+'. اللي قدامك بيانات الجهاز ده بس، وأي تعديل مش هيوصل للباقيين. حدّث الصفحة، أو راجع ⚙ الإعدادات.')},0);
+  if(sh.active&&window.claude&&window.claude.use)window.claude.use('db').then(function(){if(!sh.signedIn)notice('🔒 البيانات للموظفين المسجلين بس. سجّل دخول من زرار "🔒 دخول الموظفين" فوق.')},function(){});
+})();
 var use=window.claude&&window.claude.use;
 if(use){
   Promise.all([window.claude.use('db').catch(function(){return null}),window.claude.use('downloads').catch(function(){return null})]).then(function(r){boot(r[0],r[1])});
@@ -2758,6 +2973,8 @@ Object.assign(DICT,{"زوّد كمية في ": "Add quantity to ", "صحّح ا�
 Object.assign(DICT,{"المخزن": "Store", "في المخزن": "In store", "مطلوب للأوردرات": "Needed by orders", "متوفر للأوردرات": "Covered for orders", "ناقص في الأوردرات": "Short in orders", "بعد المخزن": "After store", "حجز لأوردر": "Reserve for order", "حجز من المخزن": "Reserve from store", "من المخزن": "From store", "➕ زوّد كمية": "➕ Add quantity", "✎ صحّح الرصيد": "✎ Fix balance", "📋 السجل": "📋 History", "+ خامة للمخزن": "+ Store material", "خامة جديدة للمخزن": "New store material", "الرصيد الموجود دلوقتي": "Quantity on hand now", "وارد للمخزن": "Stock in", "الكمية الواردة": "Quantity in", "تاريخ الوارد": "Date in", "حفظ وروح للحجز": "Save and reserve", "جرد المخزن": "Store count", "الموجود فعلًا (من غير المحجوز للأوردرات)": "Actual on hand (excluding reserved)", "حركة المخزن": "Store moves", "رصيد أول": "Opening balance", "فك حجز": "Unreserve", "رجوع للمخزن": "Returned to store", "جرد / تسوية": "Count / adjustment", "حفظ الحجز": "Save reservation", "محجوز من المخزن": "Reserved from store", "منه من المخزن": "Of which from store", "كمّل الناقص": "Fill shortage", "ممكن تحجز منها": "Can reserve", "محتاج شراء": "Need to buy", "موجود في المخزن": "In stock", "خامات في الشيت": "Materials", "ممكن تحجز منها دلوقتي": "Can reserve now", "المخزن فاضي": "Store is empty", "ناقص — محتاج شراء": "Short — need to buy", "المخزن يكفي — احجز": "Store covers it — reserve", "المخزن يكفي جزء": "Store covers part", "الأوردرات مكتملة": "Orders covered", "مش مطلوبة دلوقتي": "Not needed now", "ناقص في:": "Short in:", "يفضل": "left", "هيتحجز": "Will reserve", "هيرجع للمخزن": "Will return to store", "هيفضل في المخزن": "Left in store", "دور بالكود أو اسم الخامة": "Search code or material name", "مفيش حركة لسه": "No moves yet", "مسح أوردر": "Order deleted", "مسح خامة من أوردر": "Material removed from order", "المخزن مش مكفي. المتاح": "Not enough in store. Available"});
 Object.assign(DICT,{"⚠ محتاج متابعة": "⚠ Needs attention", "🔴 عاجل": "🔴 Urgent", "عاجل": "Urgent", "وقف بعد ما بدأ": "Stalled after start", "أكتر من المطلوب": "More than ordered", "لسه ما بدأش": "Not started yet", "من غير ميعاد تسليم": "No due date", "من غير عميل": "No client", "التشطيب مش محدد": "Finish not set", "مفيش رسومات": "No drawings", "تسليم من غير إنتاج متسجّل": "Delivered without recorded production", "آخر حركة": "Last movement", "محتاج إيه": "What is needed", "✎ كمّل البيانات": "✎ Complete the data", "🟠 بيانات ناقصة أو لسه ما بدأش": "🟠 Missing data or not started", "مفيش حركة من": "No movement for", "ما اتسجّلش عليه أي حركة من": "No movement recorded for", "التشطيب لسه ماتحددش في": "Finish not decided on", "كل الرسومات \"بدون تشطيب\" — اتأكد مش جلفنة": "All drawings \"no finish\" — check it is not galvanized", "مفيش رسومات في الأوردر": "No drawings in the order", "أكتر من المطلوب:": "More than ordered:", "اتسلّم أكتر من اللي اتسجّل إنتاجه": "Delivered more than recorded production", "من غير ميعاد وصول": "with no arrival date", "مفيش أوردرات محتاجة متابعة هنا": "No orders need attention here", "أوردرات محتاجة متابعة": "Orders needing attention", "الأوردرات المفتوحة اللي محتاجة قرار أو بيانات. عاجل = متأخر، موقوف، أكتر من المطلوب، أو بدأ ووقف (مفيش إنتاج ولا جلفنة ولا فحص ولا تسليم متسجّل من": "Open orders that need a decision or data. Urgent = late, on hold, more than ordered, or started then stalled (no production, galvanizing, QC or delivery recorded for", "أيام أو أكتر). كل ده محسوب من الحركات، ومفيش حاجة بتتغيّر لوحدها. اضغط على الأوردر لتفاصيله، أو \"✎ كمّل البيانات\" لتعديله.": "days or more). All of this is computed from the movements; nothing changes by itself. Click an order for details, or \"✎ Complete the data\" to edit it."});
 Object.assign(DICT,{"لسه ماتحددش": "TBC", "مفيش تاريخ تسليم مطلوب (الأوردر مش هيبان متأخر أبدًا)": "No required delivery date (the order will never show as late)", "مفيش عميل": "No client", "كمّلهم، أو اضغط تاني للحفظ كده.": "Fill them in, or click again to save as is."});
+/* ===== INFRA: translations ===== */
+Object.assign(DICT,{"حد تاني عدّل الأوردر ده، افتحه تاني.": "Someone else changed this order. Open it again.", "حد تاني عدّل رصيد الخامة دي في نفس الوقت. افتح المخزن تاني وراجع الرصيد.": "Someone else changed this material's balance at the same time. Open the store again and check the balance.", "مفيش نسخة": "no backup", "خد نسخة احتياطية من زرار 💾 فوق": "Take a backup with the 💾 button above", "آخر نسخة": "last backup", "💡 لسه ماخدتش نسخة احتياطية النهارده. اضغط هنا أو على 💾 لما تخلص شغل اليوم.": "💡 No backup yet today. Click here or 💾 when you finish today's work.", "⚙ الإعدادات": "⚙ Settings", "⚙ الإعدادات: التخزين المشترك": "⚙ Settings: shared storage", "⚙ إعدادات التخزين المشترك": "⚙ Shared storage settings", "⚙ شغّل التخزين المشترك (كل الأجهزة على نفس البيانات)": "⚙ Turn on shared storage (all devices on the same data)", "الوضع دلوقتي:": "Current mode:", "مشترك ✓": "Shared ✓", "(مسجّل دخول)": "(signed in)", "(مش مسجّل دخول)": "(not signed in)", "الإعدادات موجودة بس التخزين المشترك مش شغال:": "Settings exist but shared storage is not working:", "مكتبة Supabase ما اتحملتش (الإنترنت؟).": "The Supabase library did not load (internet?).", "الرابط أو المفتاح غلط.": "The URL or key is wrong.", "مفتوحة بـ ?local=1 (بيانات الجهاز ده بس).": "Opened with ?local=1 (this device's data only).", "محلي: البيانات محفوظة في المتصفح ده بس": "Local: data is saved in this browser only", "التخزين المشترك بيخلي كل الأجهزة تشوف نفس البيانات لحظيًا، ومحدش يقدر يفتحها غير الموظفين المسجلين. لو مش متظبط، كل متصفح بيحفظ نسخته لوحده.": "Shared storage lets every device see the same data live, and only signed-in staff can open it. If it is not set up, each browser keeps its own copy.", "الإعدادات مكتوبة في ملف index.html. اللي هتحطه هنا بيتقدّم عليها على الجهاز ده بس.": "The settings are written in index.html. What you enter here takes priority on this device only.", "اعمل حساب مجاني على supabase.com، وبعدين New project (اختار أقرب منطقة، واحفظ باسورد قاعدة البيانات عندك).": "Create a free account on supabase.com, then New project (pick the nearest region and keep the database password).", "من SQL Editor ← New query: الصق محتوى ملف setup.sql (زرار \"📋 اعرض setup.sql\" تحت) واضغط Run.": "In SQL Editor ← New query: paste the content of setup.sql (\"📋 Show setup.sql\" button below) and click Run.", "في نفس المكان ضيف إيميل كل موظف:": "In the same place add each employee's email:", "من Authentication ← URL Configuration: حط رابط الموقع ده في Site URL وفي Redirect URLs:": "In Authentication ← URL Configuration: put this site's address in Site URL and in Redirect URLs:", "من Project Settings ← API: انسخ Project URL ومفتاح anon public (مش service_role ومش secret) وحطهم هنا.": "In Project Settings ← API: copy the Project URL and the anon public key (not service_role, not secret) and paste them here.", "اضغط \"جرّب الاتصال\"، وبعدين \"احفظ وشغّل التخزين المشترك\". الصفحة هتفتح تاني وتطلب تسجيل دخول بالإيميل.": "Click \"Test connection\", then \"Save and turn on shared storage\". The page reloads and asks for an email sign-in.", "من الجهاز اللي عليه البيانات: بعد تسجيل الدخول افتح هنا تاني واضغط \"ارفع بيانات الجهاز ده للتخزين المشترك\".": "On the device that has the data: after signing in, open this again and click \"Upload this device's data to shared storage\".", "على كل جهاز تاني: افتح الموقع، حط نفس الرابط والمفتاح هنا، وسجّل دخول.": "On every other device: open the site, enter the same URL and key here, and sign in.", "مفتاح anon public": "anon public key", "جرّب الاتصال": "Test connection", "جاري التجربة...": "Testing...", "احفظ وشغّل التخزين المشترك": "Save and turn on shared storage", "✓ اتحفظ. الصفحة هتفتح تاني...": "✓ Saved. The page will reload...", "تعذر الحفظ في المتصفح.": "Could not save in the browser.", "ارجع للوضع المحلي على الجهاز ده": "Back to local mode on this device", "بيانات الجهاز ده المحلية مش بتتمسح لما تشغّل التخزين المشترك. لو حصلت مشكلة افتح الموقع بـ ?local=1 في آخر الرابط عشان تشوف بيانات الجهاز.": "This device's local data is not deleted when you turn on shared storage. If there is a problem, open the site with ?local=1 at the end of the address to see this device's data.", "📋 اعرض setup.sql": "📋 Show setup.sql", "تعذر تحميل setup.sql. خده من ملفات الموقع على GitHub.": "Could not load setup.sql. Take it from the site's files on GitHub.", "الرابط لازم يبقى زي https://xxxx.supabase.co (من غير أي حاجة بعده).": "The URL must look like https://xxxx.supabase.co (nothing after it).", "حط مفتاح anon public.": "Enter the anon public key.", "ده المفتاح السري (secret). استخدم مفتاح anon public أو publishable بس.": "This is the secret key. Use the anon public or publishable key only.", "ده مفتاح service_role السري. استخدم مفتاح anon public بس.": "This is the secret service_role key. Use the anon public key only.", "المفتاح مش كامل. انسخه تاني.": "The key is incomplete. Copy it again.", "المفتاح مش شكله صح. انسخ مفتاح anon public.": "The key does not look right. Copy the anon public key.", "مكتبة Supabase ما اتحملتش. اتأكد من الإنترنت وحدّث الصفحة.": "The Supabase library did not load. Check the internet and refresh the page.", "✓ الاتصال تمام وجدول البيانات موجود.": "✓ Connection OK and the data table exists.", "✓ الاتصال تمام، والبيانات مقفولة على الموظفين المسجلين.": "✓ Connection OK, and the data is locked to signed-in staff.", "الاتصال تمام بس جدول البيانات مش موجود: شغّل setup.sql الأول (الخطوة 2).": "Connected, but the data table is missing: run setup.sql first (step 2).", "المفتاح غلط. انسخ مفتاح anon public تاني.": "Wrong key. Copy the anon public key again.", "تعذر الاتصال:": "Could not connect:", "تعذر الاتصال. اتأكد من الرابط والإنترنت.": "Could not connect. Check the URL and the internet.", "نقل البيانات من الجهاز ده": "Move the data from this device", "على الجهاز ده:": "On this device:", "مفيش بيانات محفوظة على الجهاز ده.": "No data is saved on this device.", "بيرفع كل سجل وملف مش موجود في التخزين المشترك. أي سجل موجود هناك بنفس الرقم بيتساب زي ما هو (مفيش حاجة بتتمسح أو بتتكتب فوقها)، وبيانات الجهاز نفسها بتفضل زي ما هي. تقدر تدوس تاني بأمان.": "Uploads every record and file that is not in the shared storage yet. A record that already exists there with the same id is left as it is (nothing is deleted or overwritten), and this device's data stays as it is. Safe to click again.", "ارفع بيانات الجهاز ده للتخزين المشترك": "Upload this device's data to shared storage", "شغّل التخزين المشترك الأول.": "Turn on shared storage first.", "سجّل دخول الأول من زرار \"🔒 دخول الموظفين\".": "Sign in first with the \"🔒 Staff sign-in\" button.", "جاري الرفع...": "Uploading...", "اتضاف": "added", "كان موجود": "already there", "اتساب": "skipped", "الملفات:": "Files:", "اترفع": "uploaded", "ملف مش لاقيه على الجهاز ده (السجل اترفع من غيره)": "file(s) not found on this device (the record was uploaded without it)", "اتساب: سجل من غير رقم، أو أوردر رقمه موجود في التخزين المشترك تحت سجل تاني (مع تسجيلاته).": "Skipped: a record without an id, or an order whose number already exists in shared storage under another record (with its records).", "✓ خلص الرفع.": "✓ Upload finished.", "وقف الرفع بسبب خطأ": "The upload stopped because of an error", ". اللي اترفع اترفع، ودوس تاني يكمّل الباقي من غير تكرار.": ". What was uploaded stays; click again to continue with the rest without duplicates.", "⚠ التخزين المشترك مش شغال دلوقتي": "⚠ Shared storage is not working right now", " (مكتبة Supabase ما اتحملتش، اتأكد من الإنترنت)": " (the Supabase library did not load, check the internet)", ". اللي قدامك بيانات الجهاز ده بس، وأي تعديل مش هيوصل للباقيين. حدّث الصفحة، أو راجع ⚙ الإعدادات.": ". What you see is this device's data only, and changes will not reach the others. Refresh the page, or check ⚙ Settings.", "🔒 البيانات للموظفين المسجلين بس. سجّل دخول من زرار \"🔒 دخول الموظفين\" فوق.": "🔒 The data is for signed-in staff only. Sign in with the \"🔒 Staff sign-in\" button above.", "✓ اتحفظت النسخة:": "✓ Backup saved:", "ملف اتحفظ": "file(s) saved", "ملف ناقص (مش موجود على الجهاز ده)": "file(s) missing (not on this device)", ". احتفظ بيها في مكان أمان.": ". Keep it somewhere safe.", "ملف مكانش في النسخة أو تعذر حفظه (السجل اترجع من غيره).": "file(s) were not in the backup or could not be stored (the record was restored without it)."});
 var LET=/[ء-ي]/,AR=/[؀-ۿ]/;
 var keys=Object.keys(DICT).sort(function(a,b){return b.length-a.length});
 function esc(s){return s.replace(/[.*+?^${}()|[\]\\\/]/g,'\\$&')}
