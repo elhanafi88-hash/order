@@ -1778,7 +1778,11 @@ function buildOfficePdf(kind){
         function kpi(items){
           var n0=items.length,gap=8,w=(W-2*M-gap*(n0-1))/n0;
           items.forEach(function(k,i){var x=M+i*(w+gap);R(x,y-44,w,44,'#ffffff',{bc:'line'});R(x,y-44,3.5,44,k[2]||'head');
-            T(k[1],x+12,y-17,{b:1,sz:18,c:k[2]||'ink'});T(k[0],x+12,y-35,{sz:8,c:'mute',w:w-16})});
+            T(k[1],x+12,y-17,{b:1,sz:18,c:k[2]||'ink'});
+            /* a label wider than the tile goes on two lines (eight tiles in the daily report) instead of being cut */
+            var lb=pdfTxt(k[0]),ws=lb.split(' '),j=ws.length-1;if(tw(lb,F,8)<=w-16||ws.length<2){T(lb,x+12,y-35,{sz:8,c:'mute',w:w-16});return}
+            while(j>1&&tw(ws.slice(0,j).join(' '),F,8)>w-16)j--;
+            T(ws.slice(0,j).join(' '),x+12,y-30,{sz:8,c:'mute',w:w-16});T(ws.slice(j).join(' '),x+12,y-39,{sz:8,c:'mute',w:w-16})});
           y-=44+16;
         }
         function table(cols,rows,opt){
