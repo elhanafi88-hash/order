@@ -4,6 +4,7 @@
 -- 1) Data table: one row per record of every collection.
 --    col = collection name (orders, mats, prod, galv, qc, deliv, docs, settings, stock, and any new one
 --    such as log or issues). New collections need no new table: they are rows with a new col value.
+--    "log" = activity log (who changed what) and "issues" use this same table.
 create table if not exists public.docs (
   col text not null,
   id  text not null,
