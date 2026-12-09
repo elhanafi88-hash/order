@@ -2731,7 +2731,13 @@ function inViewInput(){
   if(a.tagName==='TEXTAREA'||a.tagName==='SELECT')return true;
   return a.tagName==='INPUT'&&!/^(checkbox|radio|button|submit|reset|file|range|color)$/i.test(a.type||'');
 }
-function holdRender(){if(inViewInput()){rHold=true;return true}return false}
+function holdRender(){
+  if(!inViewInput())return false;
+  var a=document.activeElement;
+  /* a search box only filters, so the sheet stays live: redraw now and put the cursor back */
+  if(a.type==='search'&&a.id){if(!rt)rt=setTimeout(function(){rt=0;var f=document.activeElement;render(f&&f.id===a.id?a.id:undefined)},0);return true}
+  rHold=true;return true;
+}
 function flushHold(){if(!rHold||rPtr||inViewInput())return;rHold=false;sched()}
 $('view').addEventListener('focusout',function(){setTimeout(flushHold,0)});
 document.addEventListener('pointerdown',function(){rPtr=true},true);
