@@ -1,15 +1,27 @@
 /* METAPLEX STEEL — Supabase backend for the public site.
    Gives the page the same db / assets / downloads interface it uses on claude.ai,
-   backed by Supabase: everyone can read, signed-in staff can write. */
+   backed by Supabase: only signed-in staff (emails in the staff table) can read and write. */
 (function () {
   "use strict";
-  var CFG = window.MX_SUPABASE || {};
-  /* Not configured yet: leave window.claude unset so the page runs on its built-in data. */
-  if (!CFG.url || CFG.url.indexOf("__") === 0 || !window.supabase) return;
-  var sb = window.supabase.createClient(CFG.url, CFG.anonKey);
+  /* Where the settings come from: the owner pastes them in "⚙ الإعدادات" (saved in this browser as
+     localStorage "mx-supabase"), or they are written in index.html (window.MX_SUPABASE).
+     Add ?local=1 to the address to open the page on this browser's own data for one visit. */
+  var SH = window.MX_SHARED = { configured: false, active: false, source: "", url: "", signedIn: false, error: "" };
+  function goodCfg(c) { return !!(c && typeof c.url === "string" && c.url && c.url.indexOf("__") !== 0 && c.anonKey && String(c.anonKey).indexOf("__") !== 0); }
+  var CFG = null;
+  try { var st = JSON.parse(localStorage.getItem("mx-supabase") || "null"); if (goodCfg(st)) { CFG = st; SH.source = "settings"; } } catch (e) {}
+  if (!CFG && goodCfg(window.MX_SUPABASE)) { CFG = window.MX_SUPABASE; SH.source = "code"; }
+  if (!CFG) return; /* Not configured: leave window.claude unset so the page runs on this browser's own data. */
+  SH.configured = true; SH.url = CFG.url;
+  if (/[?&]local=1(&|$)/.test(location.search || "")) { SH.error = "local"; return; }
+  if (!window.supabase || !window.supabase.createClient) { SH.error = "nolib"; return; }
+  var sb;
+  try { sb = window.supabase.createClient(CFG.url, CFG.anonKey); } catch (e) { SH.error = "badcfg"; return; }
+  SH.active = true;
   var BUCKET = "files";
   var session = null;
-  var ready = sb.auth.getSession().then(function (r) { session = r.data.session; return session; });
+  var ready = sb.auth.getSession().then(function (r) { session = r.data.session; SH.signedIn = !!session; return session; },
+    function () { session = null; return null; });
 
   sb.auth.onAuthStateChange(function (ev, s) {
     var was = !!session; session = s;
@@ -63,6 +75,7 @@
     } else {
       b = el("button", { class: "chip", type: "button", text: "🔒 دخول الموظفين", on: { click: openLogin } });
       document.body.classList.add("mx-readonly");
+      openLogin(); /* the data is for signed-in staff only, so ask right away */
     }
     b.setAttribute("data-noi18n", "");
     bar.appendChild(b);
@@ -101,10 +114,27 @@
     doc: function (path) {
       var i = path.indexOf("/"), col = path.slice(0, i), id = path.slice(i + 1);
       return {
-        set: function (data) {
+        /* opts.expect (optional): the data.updatedAt this save was based on.
+           null = the record must not exist yet; "" = it exists without updatedAt.
+           If someone else saved in between, nothing is written and the promise fails with code "conflict". */
+        set: function (data, opts) {
           if (!session) return needLogin();
-          return sb.from("docs").upsert({ col: col, id: id, data: data, updated_at: new Date().toISOString() })
-            .then(function (r) { if (r.error) throw r.error; });
+          var now = new Date().toISOString();
+          if (!opts || !("expect" in opts))
+            return sb.from("docs").upsert({ col: col, id: id, data: data, updated_at: now })
+              .then(function (r) { if (r.error) throw r.error; });
+          if (opts.expect === null)
+            return sb.from("docs").insert({ col: col, id: id, data: data, updated_at: now })
+              .then(function (r) { if (r.error) throw (r.error.code === "23505" ? conflict() : r.error); });
+          var q = sb.from("docs").update({ data: data, updated_at: now }).eq("col", col).eq("id", id);
+          q = opts.expect ? q.eq("data->>updatedAt", opts.expect) : q.is("data->>updatedAt", null);
+          return q.select("id").then(function (r) { if (r.error) throw r.error; if (!r.data || !r.data.length) throw conflict(); });
+        },
+        get: function () {
+          return sb.from("docs").select("id,data").eq("col", col).eq("id", id).maybeSingle().then(function (r) {
+            if (r.error) throw r.error;
+            return r.data ? Object.assign({ id: r.data.id }, r.data.data || {}) : null;
+          });
         },
         delete: function () {
           if (!session) return needLogin();
@@ -114,6 +144,19 @@
       };
     }
   };
+
+  /* Upload many records at once; a record whose id already exists is left as it is (never overwritten).
+     rows: [{id, data}]. Resolves with the ids that were actually added. */
+  db.insertNew = function (col, rows) {
+    if (!session) return needLogin();
+    var now = new Date().toISOString();
+    return sb.from("docs").upsert(rows.map(function (r) { return { col: col, id: r.id, data: r.data, updated_at: now }; }),
+      { onConflict: "col,id", ignoreDuplicates: true }).select("id").then(function (r) {
+      if (r.error) throw r.error;
+      return (r.data || []).map(function (x) { return x.id; });
+    });
+  };
+  function conflict() { var e = new Error("حد تاني عدّل السجل ده."); e.code = "conflict"; return e; }
 
   /* ---------- files (staff only) ---------- */
   function uid() { return "f" + Date.now().toString(36) + Math.random().toString(36).slice(2, 10); }
@@ -127,6 +170,10 @@
     },
     delete: function (id) {
       return sb.storage.from(BUCKET).remove([id]).then(function (r) { if (r.error) throw r.error; });
+    },
+    /* the file as a Blob, or null when it is not in storage */
+    get: function (id) {
+      return sb.storage.from(BUCKET).download(id).then(function (r) { return r.error ? null : r.data; });
     }
   };
   var realFetch = window.fetch.bind(window);
