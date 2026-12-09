@@ -451,6 +451,9 @@ function agg(skip){
   return M;
 }
 /* hard limit for a delivery line: total delivered may not pass the ordered qty or what was produced. prior = qty this line had before an edit (an edit that does not add more is always allowed) */
+/* delivering more than ready is only a warning; for a galvanized drawing it usually means the return from galvanizing was not recorded */
+var GV_HINT='سجّل رجوع الجلفنة الأول من تابة «إرسال للجلفنة (DN)» عشان القطع تتحسب جاهزة';
+function overReady(c,txt){return txt+(c.needRet?' — '+GV_HINT:'')}
 function delivBlock(c,q,prodExtra,prior){
   var after=c.deliv+q,prodT=c.prod+(prodExtra||0);if(!(q>0)||q<=n(prior))return '';
   if(after>c.qty)return c.it.name+': التسليم هيبقى '+fq(after)+' وده أكتر من كمية الأوردر ('+fq(c.qty)+'). أقصى تسليم دلوقتي '+fq(Math.max(0,c.qty-c.deliv))+'.';
@@ -467,7 +470,8 @@ function calcOrder(o,M){
     c.back=gv?a.ret:a.prod;c.out=gv?Math.max(0,a.sent-a.ret):0;c.toPack=Math.max(0,c.back-a.pack);
     var ms=D.mats.filter(function(m){return m.orderId===o.id&&(!m.itemId||m.itemId===it.id)});c.mat=!ms.length?'none':(ms.some(function(m){return n(m.required)>n(m.received)})?'short':'ok');
     /* a galvanized drawing is ready only after it came back from galvanizing; produced and never sent is not ready (bracket orders don't go to galvanizing, like anyGv below) */
-    c.ready=(gv&&divOf(o)!=='bracket')?Math.max(0,a.ret-a.deliv):Math.max(0,a.prod-c.out-a.deliv);c.remain=Math.max(0,c.qty-a.deliv);
+    c.needRet=gv&&divOf(o)!=='bracket';
+    c.ready=c.needRet?Math.max(0,a.ret-a.deliv):Math.max(0,a.prod-c.out-a.deliv);c.remain=Math.max(0,c.qty-a.deliv);
     var tdy=today(),pl=((o.dplan||{})[it.id]||[]).slice().sort(function(p,q){return (p.date||'').localeCompare(q.date||'')}),cum=0,psum=0;c.planLate=0;
     c.plan=pl.map(function(b){var q=n(b.qty),got=Math.max(0,Math.min(q,a.deliv-cum));cum+=q;psum+=q;
       var st=got>=q?'done':(b.date&&b.date<tdy?'late':(got>0?'part':'next'));if(st==='late')c.planLate=Math.max(c.planLate,dayDiff(tdy,b.date));
@@ -2161,9 +2165,9 @@ function vEntry(){
   /* B. quantities */
   var qdate=h('input',{class:'in',id:'en-date',type:'date',value:today(),'aria-label':'التاريخ'}),dno=h('input',{class:'in',id:'en-dn',type:'text',placeholder:'اختياري','aria-label':'رقم إذن التسليم'});
   var qin={},prev=h('div',{class:'small-t',role:'status'}),msg=h('div',{class:'msg',role:'alert'});
-  function collect(){var pl=[],dl2=[],warn=[],errs=[];x.rows.forEach(function(c){var v=qin[c.it.id],a=n(v.p.value),b=n(v.d.value),rem=Math.max(0,c.qty-c.prod),rd=Math.max(0,c.prod+a-c.out-c.deliv);
+  function collect(){var pl=[],dl2=[],warn=[],errs=[];x.rows.forEach(function(c){var v=qin[c.it.id],a=n(v.p.value),b=n(v.d.value),rem=Math.max(0,c.qty-c.prod),rd=c.ready+(c.needRet?0:a);/* same ready as the delivery form (calcOrder); pieces produced now are ready only if they don't go to galvanizing */
     if(a>0){pl.push({itemId:c.it.id,qty:a});if(a>rem)warn.push(c.it.name+': الإنتاج '+fq(a)+' أكتر من المتبقي '+fq(rem))}
-    if(b>0){dl2.push({itemId:c.it.id,qty:b});var be=delivBlock(c,b,a>0?a:0,0);if(be)errs.push(be+' (تقدر تكتب الإنتاج في نفس السطر)');else if(b>rd)warn.push(c.it.name+': التسليم '+fq(b)+' أكتر من الجاهز '+fq(rd))}});return {pl:pl,dl:dl2,warn:warn,errs:errs}}
+    if(b>0){dl2.push({itemId:c.it.id,qty:b});var be=delivBlock(c,b,a>0?a:0,0);if(be)errs.push(be+' (تقدر تكتب الإنتاج في نفس السطر)');else if(b>rd)warn.push(overReady(c,c.it.name+': التسليم '+fq(b)+' أكتر من الجاهز '+fq(rd)))}});return {pl:pl,dl:dl2,warn:warn,errs:errs}}
   function upd(){var c=collect();msg.textContent='';prev.textContent=(c.pl.length||c.dl.length)?'هتسجّل: '+(c.pl.length?'إنتاج '+c.pl.map(function(l){return itemName(o.id,l.itemId)+' × '+fq(l.qty)}).join('، '):'')+(c.pl.length&&c.dl.length?' — ':'')+(c.dl.length?'تسليم '+c.dl.map(function(l){return itemName(o.id,l.itemId)+' × '+fq(l.qty)}).join('، '):''):'';
     if(c.errs.length){msg.className='msg';msg.textContent=c.errs.join(' · ')}else if(c.warn.length){msg.className='msg warn';msg.textContent='تنبيه: '+c.warn.join(' · ')}}
   var warned=false;
@@ -2875,7 +2879,7 @@ function openRec(kind,rec,pre){
       if(k.mode===2){var pa=n(v.pass),fa=n(v.fail);if(pa>0||fa>0){lines.push({itemId:c.it.id,pass:pa,fail:fa});if(pa+fa>k.hint(c))warn.push(c.it.name+': أكتر من المتاح ('+fq(Math.max(0,k.hint(c)))+')')}}
       else{var q=n(v.qty);if(q>0){lines.push({itemId:c.it.id,qty:q});
         var be=kind==='deliv'?delivBlock(c,q,0,prior[c.it.id]):'';
-        if(be)errs.push(be);else if(q>k.hint(c))warn.push(c.it.name+': أكتر من المتاح ('+fq(Math.max(0,k.hint(c)))+')')}}
+        if(be)errs.push(be);else if(q>k.hint(c))warn.push(kind==='deliv'?overReady(c,c.it.name+': أكتر من المتاح ('+fq(Math.max(0,k.hint(c)))+')'):c.it.name+': أكتر من المتاح ('+fq(Math.max(0,k.hint(c)))+')')}}
     });
     if(!lines.length)errs.push('اكتب كمية لبند واحد على الأقل.');
     var fl=fileIn?[].slice.call(fileIn.files||[]):[];
@@ -3733,6 +3737,7 @@ var PAT=[
   [/واقف من (\d+) أيام أو أكتر/g,function(m,a){return 'No movement for '+a+'+ days'}],
   [/نواقص الخامات مقابل المخزن — METAPLEX STEEL — /g,function(){return 'Material shortages vs store — METAPLEX STEEL — '}],
   [/صحّح الرصيد في /g,function(){return 'Fix balance in '}],
+  [/سجّل رجوع الجلفنة الأول من تابة «إرسال للجلفنة \(DN\)» عشان القطع تتحسب جاهزة/g,function(){return 'record the return from galvanizing first on the «Send to galvanizing (DN)» tab so the pieces count as ready'}],
   [/ — السيستم بيقول في المخزن ([\d.,]+)/g,function(m,a){return ' — the system says in store '+a}]
 ];
 /* ===== end review fixes English ===== */
