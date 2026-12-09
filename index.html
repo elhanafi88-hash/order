@@ -968,7 +968,7 @@ function vTracking(){
       var sel=h('select',{class:'sel-s','aria-label':'تسجيل حركة',onchange:function(e){var v=e.target.value;e.target.value='';if(v==='plan')openPlan(o.id,c.it.id);else if(v==='file')openUpload(o.id,c.it.id);else if(v)openRec(v,null,{orderId:o.id,itemId:c.it.id})}},
         h('option',{value:''},'+ سجّل'),h('option',{value:'prod'},'اتنتج (كمية)'),h('option',{value:'deliv'},'اتسلّم (كمية)'),h('option',{value:'plan'},'دفعات التسليم (مواعيد)'),h('option',{value:'file'},'📎 ارفع رسمة / ملف (تعديل)'));
       [h('td',{class:'nums'},h('b',null,c.it.name),itemFiles(o,c),rowActs(o,c)),h('td',{class:'nums'},fq(c.qty)),h('td',null,planCell(o,c)),h('td',{class:'nums'},finLabel(finOf(c.it))),h('td',{class:'nums'},fq(c.prod)),
-       h('td',{class:'nums'},c.remain<=0?'✓':(c.gv?(c.out?h('div',null,flag('عند الجلفنة '+fq(c.out),'soon'),c.ret?h('div',{class:'small-t'},fq(c.ret)+' راجع'):null):autoD(sc.e1,o.startDate&&o.prodEnd)):(c.px?autoD(sc.e1,o.startDate&&o.prodEnd):'—'))),
+       h('td',{class:'nums'},c.remain<=0?'✓':(c.gv?(c.out?h('div',null,flag('عند الجلفنة '+fq(c.out),'soon'),c.ret?h('div',{class:'small-t'},fq(c.ret)+' راجع'):null,galvRowBtn(o,c)):autoD(sc.e1,o.startDate&&o.prodEnd)):(c.px?autoD(sc.e1,o.startDate&&o.prodEnd):'—'))),
        h('td',{class:'nums'},c.remain<=0?'✓':(c.ready?h('div',null,flag('جاهز '+fq(c.ready),'ok')):autoD(sc.e3,false))),
        h('td',{class:'nums'},delivCell(c)),h('td',{class:'nums'},h('b',null,fq(c.remain))),
        h('td',null,pill(st))].forEach(function(td){tr.appendChild(td)});
@@ -1506,10 +1506,10 @@ function vGalv(){
   var open=recs.filter(function(r){return dnOut(r)>0}),rows=[];
   recs.forEach(function(r){
     var s=sumLines(r.lines),rt2=s-dnOut(r),out=dnOut(r),age=r.date&&out>0?dayDiff(today(),r.date):0;
-    rows.push(row([h('b',{class:'no'},r.dn||'—'),h('span',{class:'num'},fd(r.date)),oc(r.orderId),r.galvanizer||'—',ltxt(r),fq(s),fq(rt2),
+    rows.push(row([h('span',null,galvTick(r),' ',h('b',{class:'no'},r.dn||'—')),h('span',{class:'num'},fd(r.date)),oc(r.orderId),r.galvanizer||'—',ltxt(r),fq(s),fq(rt2),
       out>0?h('b',{class:'num'},fq(out)+(age>=7?' · '+age+' يوم':'')):'—',
       out===0?h('span',{class:'pill',style:'--c:var(--s-ready)'},'رجع كامل'):(rt2>0?h('span',{class:'pill',style:'--c:var(--s-part)'},'رجع جزئي'):h('span',{class:'pill',style:'--c:var(--s-galv)'},'عند الجلفنة')),
-      h('div',{class:'bar'},out>0?h('button',{class:'btn small',type:'button',onclick:function(){openReturn(r.id)}},'تسجيل رجوع'):null,
+      h('div',{class:'bar'},out>0?galvBtns('رجوع DN '+(r.dn||''),r.orderId,[r]):null,out>0?h('button',{class:'btn small',type:'button',onclick:function(){openReturn(r.id)}},'تسجيل رجوع'):null,
         h('button',{class:'btn small primary',type:'button',onclick:function(){saveDn(r,$('dnmsg'))}},'Delivery Note PDF'),h('button',{class:'btn small',type:'button',onclick:function(){openRec('galv',r)}},'تعديل'),delBtn('مسح',function(){delRec('galv',r)}))]));
     (r.returns||[]).forEach(function(x){
       rows.push(h('tr',{class:'subrow'},h('td',{colspan:'10'},'↳ رجوع '+fd(x.date)+': '+(x.lines||[]).map(function(l){return itemName(r.orderId,l.itemId)+' × '+fq(l.qty)}).join('، ')+(x.notes?' — '+x.notes:'')+'  ',
@@ -1520,6 +1520,7 @@ function vGalv(){
     h('div',{class:'bar'},h('span',{class:'small-t'},open.length+' إذن مفتوح عند الجلفنة'),h('span',{class:'sp'}),h('span',{class:'small-t',id:'dnmsg'}),
       h('button',{class:'btn',type:'button',onclick:function(){openReturn()}},'تسجيل رجوع من الجلفنة'),
       h('button',{class:'btn primary',type:'button',onclick:function(){openRec('galv')}},'+ إرسال للجلفنة (DN)')),
+    galvBulkBar(),
     rows.length?tbl(['رقم DN','التاريخ','الأوردر','مصنع الجلفنة','القطع المرسلة','أُرسل','رجع','عند الجلفنة','الحالة',''],rows,1100):empty('مفيش إرساليات للجلفنة','سجّل Delivery Note مرتبط برقم الأوردر وتابع رجوعه.')
   ];
 }
@@ -1973,6 +1974,8 @@ function dailyData(at,days){
   var R={at:at,from:from,to:to,days:days};
   R.prod=drMoves(D.prod,from,to,function(r){return r.type!=='pack'});
   R.galv=drMoves(D.galv,from,to);
+  /* back from galvanizing: every return of every DN, as movements of that day */
+  var rets=[];D.galv.forEach(function(r){(r.returns||[]).forEach(function(x){rets.push({orderId:r.orderId,date:x.date,lines:x.lines})})});R.ret=drMoves(rets,from,to);
   R.deliv=drMoves(D.deliv,from,to);
   R.late=open.filter(function(x){return x.late>0}).sort(function(a,b){return b.late-a.late||byNo(a.o,b.o)}).map(function(x){return {x:x,o:x.o,late:x.late,rem:drRem(x)}});
   R.due=open.filter(function(x){return !x.late&&x.o.due&&x.o.due>=at&&x.o.due<=wk}).sort(function(a,b){return a.o.due.localeCompare(b.o.due)||byNo(a.o,b.o)})
@@ -1989,7 +1992,7 @@ function dailyData(at,days){
   });
   var T={orders:open.length,qty:0,prod:0,deliv:0,rem:0,ready:0,out:0,hold:0};
   open.forEach(function(x){T.qty+=x.t.qty;T.prod+=x.t.prod;T.deliv+=x.t.deliv;T.rem+=drRem(x);T.ready+=x.t.ready;T.out+=x.t.out;if(x.st==='hold')T.hold++});
-  T.pProd=drSum(R.prod);T.pGalv=drSum(R.galv);T.pDeliv=drSum(R.deliv);
+  T.pProd=drSum(R.prod);T.pGalv=drSum(R.galv);T.pDeliv=drSum(R.deliv);T.pRet=drSum(R.ret);
   R.tot=T;return R;
 }
 function drTitle(R){return R.days>1?drL('📊 تقرير الأسبوع للإدارة','📊 Weekly management report'):drL('📊 تقرير اليوم للإدارة','📊 Daily management report')}
@@ -2007,6 +2010,7 @@ function dailyText(R){
   var day=R.days===1;
   moves('🏭',day?'اتنتج النهارده':'اتنتج في الأسبوع',day?'Produced today':'Produced this week',R.prod,T.pProd);
   moves('🔥',day?'اتبعت للجلفنة النهارده':'اتبعت للجلفنة في الأسبوع',day?'Sent to galvanizing today':'Sent to galvanizing this week',R.galv,T.pGalv);
+  moves('↩',day?'رجع من الجلفنة النهارده':'رجع من الجلفنة في الأسبوع',day?'Back from galvanizing today':'Back from galvanizing this week',R.ret,T.pRet);
   moves('🚚',day?'اتسلّم النهارده':'اتسلّم في الأسبوع',day?'Delivered today':'Delivered this week',R.deliv,T.pDeliv);
   L.push('');L.push('⏰ '+drL('متأخر','Late')+' ('+R.late.length+')');
   list(R.late,function(z){return z.o.no+drPj(z.o)+' — '+drL('متأخر ','late ')+drDays(z.late)+' · '+drL('باقي ','remaining ')+fq(z.rem)+pcs});
@@ -2030,6 +2034,7 @@ function dailyRows(R){
   var day=R.days===1;
   mv(day?drL('اتنتج النهارده','Produced today'):drL('اتنتج في الأسبوع','Produced this week'),R.prod);
   mv(day?drL('اتبعت للجلفنة النهارده','Sent to galvanizing today'):drL('اتبعت للجلفنة في الأسبوع','Sent to galvanizing this week'),R.galv);
+  mv(day?drL('رجع من الجلفنة النهارده','Back from galvanizing today'):drL('رجع من الجلفنة في الأسبوع','Back from galvanizing this week'),R.ret);
   mv(day?drL('اتسلّم النهارده','Delivered today'):drL('اتسلّم في الأسبوع','Delivered this week'),R.deliv);
   R.late.forEach(function(z){rows.push([drL('متأخر','Late'),z.o.no,pj(z.o),'',fq(z.rem),drL('متأخر ','late ')+drDays(z.late)+' · '+drL('التسليم المطلوب ','required ')+fd(z.o.due)])});
   R.due.forEach(function(z){rows.push([drL('تسليمه خلال 7 أيام','Due in 7 days'),z.o.no,pj(z.o),'',fq(z.rem),fd(z.o.due)+' · '+drL('جاهز ','ready ')+fq(z.ready)])});
@@ -2049,7 +2054,7 @@ OFFICE_PDF_X.daily=function(P){
   function nm(o){return String(o.no||'')+dSuf(o)}
   P.newPage(ttl,sub);
   P.kpi([[wk?'Produced (week)':'Produced (day)',fq(T.pProd),'prod'],[wk?'Sent to galv. (week)':'Sent to galvanizing',fq(T.pGalv),'galv'],[wk?'Delivered (week)':'Delivered (day)',fq(T.pDeliv),'ok'],['Late orders',String(R.late.length),'late'],['Due in 7 days',String(R.due.length),'head'],['No movement '+STALL_DAYS+'+ days',String(R.stall.length),'galv'],['Not started '+STALL_DAYS+'+ days',String(R.nostart.length),'galv'],['Open pcs remaining',fq(T.rem),'ink']]);
-  [['Produced',R.prod],['Sent to galvanizing',R.galv],['Delivered',R.deliv]].forEach(function(s){
+  [['Produced',R.prod],['Sent to galvanizing',R.galv],['Back from galvanizing',R.ret],['Delivered',R.deliv]].forEach(function(s){
     sec(s[0]+(wk?' this week':' today'),null);
     if(!s[1].length){none();return}
     var rows=[];s[1].forEach(function(g){g.items.forEach(function(i,k){rows.push([k?'':{t:nm(g.o),c:'ink'},k?'':pj(g.o)||'',i.name,fq(i.qty)])});});
@@ -2117,6 +2122,7 @@ function vDaily(){
   return [bar,dvb,note,tiles,
     mvSec(wk?'🏭 اتنتج في الأسبوع':'🏭 اتنتج النهارده',R.prod),
     mvSec(wk?'🔥 اتبعت للجلفنة في الأسبوع':'🔥 اتبعت للجلفنة النهارده',R.galv),
+    mvSec(wk?'↩ رجع من الجلفنة في الأسبوع':'↩ رجع من الجلفنة النهارده',R.ret),
     mvSec(wk?'🚚 اتسلّم في الأسبوع':'🚚 اتسلّم النهارده',R.deliv),
     sec('⏰ متأخر',R.late,['الأوردر','التسليم المطلوب','متأخر (أيام)','الباقي (قطعة)','الحالة'],function(z){return row([oCell(z.o),h('span',{class:'num'},fd(z.o.due)),h('b',{class:'num',style:'color:var(--late)'},String(z.late)),h('span',{class:'num'},fq(z.rem)),pill(z.x.st)],'click late',click(z.o))}),
     sec('📆 تسليمه خلال 7 أيام',R.due,['الأوردر','التسليم المطلوب','فاضل (أيام)','الباقي (قطعة)','جاهز للتسليم','الحالة'],function(z){return row([oCell(z.o),h('span',{class:'num'},fd(z.o.due)),h('span',{class:'num'},String(z.inDays)),h('span',{class:'num'},fq(z.rem)),h('span',{class:'num'},fq(z.ready)),pill(z.x.st)],'click',click(z.o))}),
@@ -2455,7 +2461,7 @@ function openDetail(id){
     h('div',{class:'kv'},
       h('div',null,h('b',null,'اسم المشروع'),o.site||'—'),h('div',null,h('b',null,'وصف الأوردر'),o.title||'—'),h('div',null,h('b',null,'تاريخ أمر الإنتاج'),fd(o.pdoDate)),h('div',null,h('b',null,'الموقع'),o.site||'—'),h('div',null,h('b',null,'المسؤول'),o.owner||'—'),
       h('div',null,h('b',null,'التسليم المطلوب'),fd(o.due)),h('div',null,h('b',null,'بدء الإنتاج'),x.started?fd(x.started)+' (فعلي)':fd(x.start)+' (متوقع)'),h('div',null,h('b',null,'نهاية الإنتاج المتوقعة'),x.closed?'—':fd(sc.e1)),h('div',null,h('b',null,'نهاية الجلفنة المتوقعة'),(x.closed||!sc.gd)?'—':fd(sc.e2)),h('div',null,h('b',null,'الموعد المقترح للتسليم'),x.closed?'—':fd(x.est)),h('div',null,h('b',null,'جاهز من'),x.since?fd(x.since):'—'),h('div',null,h('b',null,'الخامات'),matPill(x.matSt)),h('div',null,h('b',null,'ملاحظات'),o.notes||'—')),
-    holdBar(o),lockBar(x),
+    holdBar(o),lockBar(x),galvBar(id),
     x.flags.length?h('div',null,x.flags.map(function(f){return flag(f[0],f[1])})):null,
     h('h3',null,'حالة القطع'),
     h('div',{class:'tablebox'},h('table',{style:'min-width:900px'},
@@ -2893,7 +2899,12 @@ function openRec(kind,rec,pre){
       if(!EXT[ext]||!/^(application\/pdf|image\/)/.test(EXT[ext]))errs.push(f.name+': الصيغة مش مدعومة. ارفع PDF أو صورة.');
       else if(f.size>20*1048576)errs.push(f.name+': الملف أكبر من 20 ميجا.')});
     if(errs.length){err.className='msg';err.textContent=errs.join(' ');return}
-    if(warn.length&&!warned){warned=true;err.className='msg warn';err.textContent='تنبيه: '+warn.join(' · ');saveBtn.textContent='احفظ برغم التحذير';return}
+    if(warn.length&&!warned){warned=true;err.className='msg warn';err.textContent='تنبيه: '+warn.join(' · ');saveBtn.textContent='احفظ برغم التحذير';
+      /* galvanized pieces delivered above ready: record their return right here, then save as usual */
+      if(kind==='deliv'){var want={};x.rows.forEach(function(c){var q=n((vals[c.it.id]||{}).qty);if(c.needRet&&c.out>0&&q>k.hint(c))want[c.it.id]=Math.min(c.out,r3(q-Math.max(0,k.hint(c))))});
+        if(Object.keys(want).length&&!isLocked(o))err.appendChild(h('div',{style:'margin-top:6px'},h('button',{class:'btn small primary',type:'button',onclick:function(){
+          quickReturn(galvPlan(galvOpen(o.id),want),function(){M=agg(rec&&rec.id);draw();reset();err.className='msg';err.textContent='✓ اتسجّل رجوع القطع من الجلفنة. اضغط «حفظ» تاني عشان تكمّل التسليم.'})}},'✓ سجّل إنه رجع من الجلفنة')))}
+      return}
     var r=rec?Object.assign({},rec):{id:newId(),createdAt:new Date().toISOString()};
     r.orderId=o.id;r.lines=lines;if(k.type)r.type=k.type;if(kind==='galv'&&!r.returns)r.returns=[];
     k.fields.forEach(function(d){r[d[0]]=F[d[0]].value.trim()});
@@ -2945,6 +2956,90 @@ function openReturn(dnId){
   openModal('تسجيل رجوع من الجلفنة',h('div',null,h('div',{class:'grid'},fld('إذن الإرسال (DN)',ds,true),fld('تاريخ الرجوع',dt),fld('ملاحظات',nt,true)),
     h('h3',null,'القطع الراجعة'),box,err,h('div',{class:'actions'},saveBtn,h('button',{class:'btn',type:'button',onclick:closeModal},'إغلاق'))),true);
 }
+/* ===== GALV QUICK RETURN: the return from galvanizing comes without any paper, so it is one tap =====
+   Writes the same thing as openReturn: a return {id,date,lines,by,quick} appended to the DN's galv.returns, so ready (B7), the attention tab,
+   the daily report and the delivery limits follow at once. Closed orders are skipped. The toast's "تراجع" removes exactly the returns it added. */
+function galvOut(r){var m={};(r.lines||[]).forEach(function(l){m[l.itemId]=(m[l.itemId]||0)+n(l.qty)});(r.returns||[]).forEach(function(x){(x.lines||[]).forEach(function(l){m[l.itemId]=(m[l.itemId]||0)-n(l.qty)})});
+  Object.keys(m).forEach(function(k){m[k]=r3(Math.max(0,m[k]));if(!m[k])delete m[k]});return m}
+function galvOpen(orderId){return D.galv.filter(function(r){return (!orderId||r.orderId===orderId)&&dnOut(r)>0}).sort(function(a,b){return (a.date||'').localeCompare(b.date||'')})}
+/* what to return: from these DNs (oldest first), at most want[itemId] per drawing (want null = everything still out) */
+function galvPlan(dns,want){var left=want?Object.assign({},want):null,plan=[];
+  dns.forEach(function(r){var m=galvOut(r),ls=[];Object.keys(m).forEach(function(iid){var q=left?Math.min(m[iid],Math.max(0,n(left[iid]))):m[iid];q=r3(q);if(q>0){ls.push({itemId:iid,qty:q});if(left)left[iid]=r3(n(left[iid])-q)}});if(ls.length)plan.push({r:r,lines:ls})});
+  return plan}
+function galvOutOf(orderId){var m={};galvOpen(orderId).forEach(function(r){var g=galvOut(r);Object.keys(g).forEach(function(k){m[k]=r3((m[k]||0)+g[k])})});return m}
+function localPut(col,o){D[col]=(D[col]||[]).filter(function(x){return x.id!==o.id}).concat([o]);sched()}
+function quickReturn(plan,after){
+  plan=(plan||[]).filter(function(p){return p.lines.length});if(!plan.length)return;
+  var shut=plan.filter(function(p){return isLocked(orderOf(p.r.orderId))});
+  if(shut.length===plan.length){lockStop(shut[0].r.orderId);return}
+  plan=plan.filter(function(p){return !isLocked(orderOf(p.r.orderId))});
+  var date=today(),by=curUser(),done=[],tot=0,pend=plan.length;
+  plan.forEach(function(p){
+    var cur=D.galv.filter(function(x){return x.id===p.r.id})[0]||p.r,x={id:newId(),date:date,lines:p.lines,by:by,quick:true},nr=Object.assign({},cur);
+    nr.returns=(cur.returns||[]).concat([x]);
+    onSaved(persist('galv',nr),function(ok){
+      if(ok){if(usingDb)localPut('galv',nr);
+        logAct('ret.add',p.r.orderId,'رجوع من الجلفنة'+(p.r.dn?' (DN '+p.r.dn+')':'')+': '+recLines(p.r.orderId,p.lines),['التاريخ: '+fd(date),'تسجيل سريع (من غير ورق)']);
+        done.push({id:p.r.id,rid:x.id,r:p.r,lines:p.lines});tot=r3(tot+sumLines(p.lines))}
+      if(--pend===0&&done.length){galvToast('اتسجّل رجوع '+fq(tot)+' قطعة من الجلفنة'+(shut.length?' (اتساب '+shut.length+' إذن لأوردرات مقفولة)':''),function(){undoReturn(done,after)});if(after)after(tot)}
+    });
+  });
+}
+function undoReturn(done,after){
+  done.forEach(function(d){var cur=D.galv.filter(function(x){return x.id===d.id})[0];if(!cur||lockStop(cur.orderId))return;
+    var nr=Object.assign({},cur);nr.returns=(cur.returns||[]).filter(function(y){return y.id!==d.rid});
+    onSaved(persist('galv',nr),function(ok){if(!ok)return;if(usingDb)localPut('galv',nr);
+      logAct('ret.del',d.r.orderId,'تراجع عن رجوع من الجلفنة'+(d.r.dn?' (DN '+d.r.dn+')':'')+': '+recLines(d.r.orderId,d.lines),['اتلغى بزرار «تراجع» بعد التسجيل على طول']);if(after)after(0)})});
+}
+function galvToast(msg,undo){
+  var old=$('gtoast');if(old)old.remove();var t,el;
+  el=h('div',{id:'gtoast',role:'status',style:'position:fixed;bottom:18px;left:50%;transform:translateX(-50%);z-index:9999;background:#1f2a37;color:#fff;padding:10px 14px;border-radius:10px;display:flex;gap:12px;align-items:center;box-shadow:0 6px 20px rgba(0,0,0,.25);font-size:14px'},
+    h('span',null,'✓ '+msg),undo?h('button',{class:'btn small',type:'button',onclick:function(){clearTimeout(t);el.remove();undo()}},'تراجع'):null);
+  document.body.appendChild(el);t=setTimeout(function(){if(el.parentNode)el.remove()},8000);
+}
+/* part of it came back: one number per drawing, prefilled with what is still out */
+function quickPartial(title,orderId,dns,after){
+  var out={};dns.forEach(function(r){var g=galvOut(r);Object.keys(g).forEach(function(k){out[k]=r3((out[k]||0)+g[k])})});
+  var ins={},err=h('div',{class:'msg',role:'alert'}),sc;
+  var rows=Object.keys(out).map(function(iid){var i=h('input',{class:'in',type:'number',min:'0',step:'1',value:String(out[iid]),'aria-label':itemName(orderId,iid),style:'width:90px'});ins[iid]=i;
+    return h('tr',null,h('td',null,itemName(orderId,iid)),h('td',{class:'num'},fq(out[iid])),h('td',null,i))});
+  function go(){var want={},bad='';Object.keys(ins).forEach(function(iid){var q=n(ins[iid].value);if(q<0)bad='الكمية مينفعش تكون بالسالب.';if(q>out[iid])bad=itemName(orderId,iid)+': أكتر من اللي عند الجلفنة ('+fq(out[iid])+').';if(q>0)want[iid]=q});
+    if(bad){err.textContent=bad;return}if(!Object.keys(want).length){err.textContent='اكتب كمية راجعة لبند واحد على الأقل.';return}
+    sc.remove();quickReturn(galvPlan(dns,want),after)}
+  sc=pinBox('↩ '+title,h('div',null,h('div',{class:'small-t'},'اكتب اللي رجع فعلًا من كل رسمة. التاريخ النهارده، ومن غير ورق.'),
+    h('table',{class:'atbl'},h('thead',null,h('tr',null,['الرسمة','عند الجلفنة','رجع'].map(function(c){return h('th',null,c)}))),h('tbody',null,rows)),err,
+    h('div',{class:'actions'},h('button',{class:'btn primary',type:'button',onclick:go},'✓ سجّل الرجوع'),h('button',{class:'btn',type:'button',onclick:function(){sc.remove()}},'إلغاء'))));
+}
+/* the two buttons: everything back / part of it */
+function galvBtns(label,orderId,dns,after){
+  if(!dns.length||isLocked(orderOf(orderId||dns[0].orderId)))return null;
+  return h('span',{class:'bar',style:'display:inline-flex;gap:6px',onclick:function(e){e.stopPropagation()}},
+    h('button',{class:'btn small primary',type:'button',title:'كل القطع اللي عند الجلفنة رجعت النهارده',onclick:function(){quickReturn(galvPlan(dns,null),after)}},'✓ رجع من الجلفنة'),
+    h('button',{class:'btn small',type:'button',onclick:function(){quickPartial(label,orderId||dns[0].orderId,dns,after)}},'رجع جزء'));
+}
+/* order details: what is at the galvanizer now, with the buttons */
+function galvBar(id){
+  var dns=galvOpen(id);if(!dns.length)return null;var o=orderOf(id);if(isLocked(o))return null;
+  var m=galvOutOf(id),tot=Object.keys(m).reduce(function(a,k){return a+m[k]},0);
+  return h('div',{class:'notice',style:'display:flex;gap:10px;flex-wrap:wrap;align-items:center'},
+    h('span',null,'🔥 عند الجلفنة دلوقتي: ',h('b',null,fq(tot)+' قطعة'),' ('+Object.keys(m).map(function(k){return itemName(id,k)+' × '+fq(m[k])}).join('، ')+')'),h('span',{class:'sp'}),
+    galvBtns('رجوع من الجلفنة — أوردر '+(o?o.no:''),id,dns,function(){if(!$('scrim').hidden)openDetail(id)}));
+}
+/* DN tab: tick several DNs, or everything at one galvanizer */
+var GSEL={};
+function galvBulkBar(){
+  var dns=galvOpen();if(!dns.length)return null;
+  var gz={};dns.forEach(function(r){var g=(r.galvanizer||'').trim()||'—';gz[g]=(gz[g]||0)+dnOut(r)});
+  var gs=h('select',{class:'in','aria-label':'مصنع الجلفنة'},Object.keys(gz).sort().map(function(g){return h('option',{value:g},g+' ('+fq(gz[g])+' قطعة)')}));
+  function picked(){return dns.filter(function(r){return GSEL[r.id]})}
+  return h('div',{class:'bar'},
+    h('button',{class:'btn small primary',type:'button',onclick:function(){var p=picked();if(!p.length){galvToast('علّم على الإذونات اللي رجعت الأول.');return}GSEL={};quickReturn(galvPlan(p,null))}},'✓ كله رجع (الإذونات المتعلّم عليها)'),
+    h('span',{class:'small-t'},'أو كل اللي عند:'),gs,
+    h('button',{class:'btn small',type:'button',onclick:function(){var g=gs.value;quickReturn(galvPlan(dns.filter(function(r){return ((r.galvanizer||'').trim()||'—')===g}),null))}},'✓ كله رجع من المصنع ده'));
+}
+function galvRowBtn(o,c){if(isLocked(o))return null;return h('div',null,h('button',{class:'btn small',type:'button',title:'كل قطع الرسمة دي اللي عند الجلفنة رجعت النهارده',onclick:function(e){e.stopPropagation();var w={};w[c.it.id]=c.out;quickReturn(galvPlan(galvOpen(o.id),w))}},'✓ رجع'))}
+function galvTick(r){if(!(dnOut(r)>0))return null;return h('input',{type:'checkbox','aria-label':'علّم إذن '+(r.dn||''),checked:GSEL[r.id]?true:null,onchange:function(e){if(e.target.checked)GSEL[r.id]=1;else delete GSEL[r.id]},onclick:function(e){e.stopPropagation()}})}
+/* ===== end GALV QUICK RETURN ===== */
 function openMat(m,orderId){
   if(m&&lockStop(m.orderId))return;
   var err=h('div',{class:'msg',role:'alert'});
@@ -3752,6 +3847,17 @@ var PAT=[
 ];
 Object.assign(FULL,{"استنى لحد ما البيانات تحمل، وبعدين جرّب تاني.":"Wait until the data has loaded, then try again.","(تقدر تكتب الإنتاج في نفس السطر)":"(you can enter the production on the same row)","أكتر من الجاهز":"is more than ready"});
 PAT.push([/: التسليم ([\d.,]+) أكتر من الجاهز ([\d.,]+)/g,function(m,a,b){return ': delivery '+a+' is more than ready '+b}],[/ \(تقدر تكتب الإنتاج في نفس السطر\)/g,function(){return ' (you can enter the production on the same row)'}]);
+/* GALV QUICK RETURN labels */
+Object.assign(FULL,{"اتسجّل رجوع":"Recorded return of","إذن لأوردرات مقفولة)":"DN(s) of closed orders)","الكمية مينفعش تكون بالسالب.":"The quantity cannot be negative."});
+Object.assign(FULL,{"✓ رجع من الجلفنة": "✓ Back from galvanizing", "رجع جزء": "Part came back", "✓ رجع": "✓ Back", "تراجع": "Undo", "✓ كله رجع (الإذونات المتعلّم عليها)": "✓ All back (ticked DNs)", "أو كل اللي عند:": "or everything at:", "✓ كله رجع من المصنع ده": "✓ All back from this galvanizer", "علّم على الإذونات اللي رجعت الأول.": "Tick the DNs that came back first.", "اكتب اللي رجع فعلًا من كل رسمة. التاريخ النهارده، ومن غير ورق.": "Enter what actually came back for each drawing. Dated today, no paper needed.", "✓ سجّل الرجوع": "✓ Record the return", "✓ سجّل إنه رجع من الجلفنة": "✓ Record that it came back from galvanizing", "✓ اتسجّل رجوع القطع من الجلفنة. اضغط «حفظ» تاني عشان تكمّل التسليم.": "✓ Return from galvanizing recorded. Press «Save» again to finish the delivery.", "🔥 عند الجلفنة دلوقتي:": "🔥 At the galvanizer now:", "كل القطع اللي عند الجلفنة رجعت النهارده": "All pieces at the galvanizer came back today", "كل قطع الرسمة دي اللي عند الجلفنة رجعت النهارده": "All pieces of this drawing at the galvanizer came back today", "رجع من الجلفنة النهارده": "Back from galvanizing today", "رجع من الجلفنة في الأسبوع": "Back from galvanizing this week", "↩ رجع من الجلفنة النهارده": "↩ Back from galvanizing today", "↩ رجع من الجلفنة في الأسبوع": "↩ Back from galvanizing this week", "تسجيل سريع (من غير ورق)": "Quick entry (no paper)", "اتلغى بزرار «تراجع» بعد التسجيل على طول": "Cancelled with «Undo» right after recording"});
+Object.assign(DICT,{"↩ رجع من الجلفنة النهارده": "↩ Back from galvanizing today", "↩ رجع من الجلفنة في الأسبوع": "↩ Back from galvanizing this week", "رجع من الجلفنة النهارده": "Back from galvanizing today", "رجع من الجلفنة في الأسبوع": "Back from galvanizing this week"});
+PAT.push(
+  [/اتسجّل رجوع ([\d.,]+) قطعة من الجلفنة/g,function(m,a){return a+' pcs recorded as back from galvanizing'}],
+  [/ \(اتساب (\d+) إذن لأوردرات مقفولة\)/g,function(m,a){return ' ('+a+' DN(s) of closed orders skipped)'}],
+  [/تراجع عن رجوع من الجلفنة/g,function(){return 'Undo of a return from galvanizing'}],
+  [/^↩ رجوع DN /g,function(){return '↩ Return of DN '}],
+  [/^↩ رجوع من الجلفنة — أوردر /g,function(){return '↩ Return from galvanizing — order '}],
+  [/^علّم إذن /g,function(){return 'Tick DN '}]);
 /* ===== end review fixes English ===== */
 var LET=/[ء-ي]/,AR=/[؀-ۿ]/;
 var keys=Object.keys(DICT).sort(function(a,b){return b.length-a.length});
