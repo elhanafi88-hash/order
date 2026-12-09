@@ -340,7 +340,7 @@ var $=function(id){return document.getElementById(id)};
 /* ---------- helpers ---------- */
 function n(x){var v=parseFloat(x);return isFinite(v)?v:0}
 function p2(v){return (v<10?'0':'')+v}
-function today(){var d=new Date();return d.getFullYear()+'-'+p2(d.getMonth()+1)+'-'+p2(d.getDate())}
+function today(){if(DR_AT)return DR_AT;var d=new Date();return d.getFullYear()+'-'+p2(d.getMonth()+1)+'-'+p2(d.getDate())}
 function dayDiff(a,b){var x=a.split('-'),y=b.split('-');return Math.round((Date.UTC(+x[0],x[1]-1,+x[2])-Date.UTC(+y[0],y[1]-1,+y[2]))/864e5)}
 var OFF_DOW=0;/* weekly day off: 0=Sunday */
 function isOffDay(s){var p=s.split('-');return new Date(Date.UTC(+p[0],p[1]-1,+p[2])).getUTCDay()===OFF_DOW}
@@ -1278,6 +1278,7 @@ function openAlloc(code,div,hint){
   setTimeout(function(){if(ins[0])ins[0].i.focus()},40);
 }
 
+
 function nextDn(){
   var last=D.galv.slice().sort(function(a,b){return (a.createdAt||'').localeCompare(b.createdAt||'')}).filter(function(r){return r.dn&&/\d/.test(r.dn)}).pop();
   if(!last)return 'GD331C-26';
@@ -1718,6 +1719,7 @@ function buildOfficePdf(kind){
         }
         if(kind==='timeline'){pTimeline()}
         else if(kind==='status'){pStatus()}
+        else if(OFFICE_PDF_X[kind])OFFICE_PDF_X[kind]({newPage:newPage,kpi:kpi,table:table,T:T,LN:LN,M:M,W:W,y:function(v){if(v!=null)y=v;return y}});/* extra report kinds (daily report) */
         else{pStatus();pTimeline();pQty();pShort()}
         foot();
         return doc.save();
@@ -1734,6 +1736,7 @@ function savePdf(kind,msg){
 }
 
 function vReports(){
+  if(S.rep==='daily'||S.rep==='weekly')return vDaily();
   var rep=buildReport(S.rep),withDates=['prod','galv','qc','deliv'].indexOf(S.rep)>=0,nm=REPS.filter(function(r){return r[0]===S.rep})[0][1];
   var sel=h('select',{class:'in',id:'rep','aria-label':'التقرير',onchange:function(e){S.rep=e.target.value;render()}},REPS.map(function(r){return h('option',{value:r[0]},r[1])}));sel.value=S.rep;
   var msg=h('span',{class:'small-t',id:'dlmsg'});
@@ -1754,6 +1757,198 @@ function vReports(){
     rep.R.length?tbl(rep.H,rep.R.map(function(r){if(rep.di==null)return row(r);var b=r[rep.di]==='BRACKET',c=r.slice();c[rep.di]=h('span',{class:'dtag '+(b?'br':'st')},r[rep.di]);return row(c,b?'rowbr':'')}),Math.max(640,rep.H.length*110)):empty('مفيش بيانات في التقرير ده','غيّر التواريخ أو سجّل حركات.')];
 }
 
+
+/* ===== daily / weekly management report (📊 تقرير اليوم للإدارة) =====
+   Everything here is computed at render time from the existing records with agg / calcOrder / attnOf / schedOf. Nothing is stored.
+   DR_AT: while it is set, today() answers that date, so a report for an earlier day sees only the records up to that day. */
+var DR_AT='',DR_MAX=10;
+var OFFICE_PDF_X={};
+REPS.push(['daily','📊 تقرير اليوم للإدارة'],['weekly','📊 تقرير الأسبوع للإدارة']);
+function drEn(){try{return document.documentElement.lang==='en'}catch(e){return false}}
+function drL(ar,en){return drEn()?en:ar}
+function drDays(d){return drEn()?d+(d===1?' day':' days'):dys(d)}
+/* order list as of a date: movement records after that date are left out, and today() answers that date */
+function drSnap(at){
+  if(!at||at>=today())return V.list;
+  var keep={prod:D.prod,galv:D.galv,qc:D.qc,deliv:D.deliv},list=[];
+  function upTo(r){return !r.date||r.date<=at}
+  try{
+    DR_AT=at;
+    D.prod=keep.prod.filter(upTo);D.qc=keep.qc.filter(upTo);D.deliv=keep.deliv.filter(upTo);
+    D.galv=keep.galv.filter(upTo).map(function(r){return Object.assign({},r,{returns:(r.returns||[]).filter(upTo)})});
+    var M=agg(),lm=lastMoves();
+    list=D.orders.filter(function(o){return !(o.pdoDate&&o.pdoDate>at)}).map(function(o){var x=calcOrder(o,M);x.lastMove=lm[o.id]||'';x.attn=attnOf(x);return x});
+  }finally{D.prod=keep.prod;D.qc=keep.qc;D.deliv=keep.deliv;D.galv=keep.galv;DR_AT=''}
+  return list.sort(function(a,b){return byPri(a.o,b.o)||byNo(a.o,b.o)});
+}
+function drRem(x){return x.rows.reduce(function(s,c){return s+c.remain},0)}
+/* movements in [from,to] grouped by order, then drawing: [{o,qty,items:[{name,qty}]}] */
+function drMoves(recs,from,to,keep){
+  var by={},out=[];
+  recs.forEach(function(r){if(!r.date||r.date<from||r.date>to||(keep&&!keep(r)))return;var o=orderOf(r.orderId);if(!o||!dOk(o))return;
+    var g=by[o.id];if(!g){g=by[o.id]={o:o,qty:0,items:[],ix:{}};out.push(g)}
+    (r.lines||[]).forEach(function(l){var q=n(l.qty);if(!(q>0))return;var it=g.ix[l.itemId];if(!it){it=g.ix[l.itemId]={name:itemName(o.id,l.itemId),qty:0};g.items.push(it)}it.qty+=q;g.qty+=q})});
+  out=out.filter(function(g){return g.qty>0}).sort(function(a,b){return byNo(a.o,b.o)});
+  out.forEach(function(g){delete g.ix;g.items.sort(function(a,b){return String(a.name).localeCompare(String(b.name),undefined,{numeric:true})})});
+  return out;
+}
+function drSum(gs){return gs.reduce(function(s,g){return s+g.qty},0)}
+function dailyData(at,days){
+  var td=today();at=(!at||at>td)?td:at;days=days>1?days:1;
+  var from=addDays(at,1-days),to=at,wk=addDays(at,7);
+  var all=drSnap(at).filter(function(x){return x.st!=='cancel'&&dOk(x.o)}),open=all.filter(function(x){return !x.closed});
+  var R={at:at,from:from,to:to,days:days};
+  R.prod=drMoves(D.prod,from,to,function(r){return r.type!=='pack'});
+  R.galv=drMoves(D.galv,from,to);
+  R.deliv=drMoves(D.deliv,from,to);
+  R.late=open.filter(function(x){return x.late>0}).sort(function(a,b){return b.late-a.late||byNo(a.o,b.o)}).map(function(x){return {x:x,o:x.o,late:x.late,rem:drRem(x)}});
+  R.due=open.filter(function(x){return !x.late&&x.o.due&&x.o.due>=at&&x.o.due<=wk}).sort(function(a,b){return a.o.due.localeCompare(b.o.due)||byNo(a.o,b.o)})
+    .map(function(x){return {x:x,o:x.o,inDays:dayDiff(x.o.due,at),rem:drRem(x),ready:x.t.ready}});
+  R.stall=open.filter(function(x){return x.lastMove&&x.attn.some(function(r){return r[0]==='stall'})}).sort(function(a,b){return a.lastMove.localeCompare(b.lastMove)||byNo(a.o,b.o)})
+    .map(function(x){return {x:x,o:x.o,last:x.lastMove,since:dayDiff(at,x.lastMove),rem:drRem(x)}});
+  R.mats=[];open.forEach(function(x){
+    var ls=D.mats.filter(function(m){return m.orderId===x.o.id&&n(m.required)>n(m.received)}).map(function(m){var ms=matState(m);
+      return {m:m,code:sk(m.code),name:m.name||'',unit:m.unit||'',req:ms.req,rec:ms.rec,sh:ms.sh,stock:sk(m.code)?stockFree(m.code,divOf(x.o)):0}});
+    if(ls.length)R.mats.push({x:x,o:x.o,lines:ls});
+  });
+  var T={orders:open.length,qty:0,prod:0,deliv:0,rem:0,ready:0,out:0,hold:0};
+  open.forEach(function(x){T.qty+=x.t.qty;T.prod+=x.t.prod;T.deliv+=x.t.deliv;T.rem+=drRem(x);T.ready+=x.t.ready;T.out+=x.t.out;if(x.st==='hold')T.hold++});
+  T.pProd=drSum(R.prod);T.pGalv=drSum(R.galv);T.pDeliv=drSum(R.deliv);
+  R.tot=T;return R;
+}
+function drTitle(R){return R.days>1?drL('📊 تقرير الأسبوع للإدارة','📊 Weekly management report'):drL('📊 تقرير اليوم للإدارة','📊 Daily management report')}
+function drPeriod(R){return R.days>1?drL('من '+fd(R.from)+' لـ '+fd(R.to),'From '+fd(R.from)+' to '+fd(R.to)):fd(R.at)}
+function drDivName(){return S.dv==='all'?drL('الكل','All'):(S.dv==='bracket'?'BRACKET':drL('حديد','Steel'))}
+function drPj(o){var p=pj(o);return p?' ('+p+')':''}
+/* WhatsApp: short lines, one emoji per section, at most DR_MAX lines per list */
+function dailyText(R){
+  var L=[],T=R.tot,pcs=drL(' قطعة',' pcs'),sep=drL('، ',', ');
+  function list(a,fn){a.slice(0,DR_MAX).forEach(function(z){L.push('• '+fn(z))});if(a.length>DR_MAX)L.push(drL('… و'+(a.length-DR_MAX)+' كمان','… and '+(a.length-DR_MAX)+' more'))}
+  function moves(ic,ar,en,gs,tot){L.push('');L.push(ic+' '+drL(ar,en)+': '+(gs.length?fq(tot)+pcs:drL('مفيش','none')));
+    list(gs,function(g){return g.o.no+drPj(g.o)+': '+g.items.map(function(i){return i.name+' ×'+fq(i.qty)}).join(sep)})}
+  L.push(drTitle(R)+' — METAPLEX STEEL');
+  L.push('📅 '+drPeriod(R)+' · '+drL('القسم: ','Division: ')+drDivName());
+  var day=R.days===1;
+  moves('🏭',day?'اتنتج النهارده':'اتنتج في الأسبوع',day?'Produced today':'Produced this week',R.prod,T.pProd);
+  moves('🔥',day?'اتبعت للجلفنة النهارده':'اتبعت للجلفنة في الأسبوع',day?'Sent to galvanizing today':'Sent to galvanizing this week',R.galv,T.pGalv);
+  moves('🚚',day?'اتسلّم النهارده':'اتسلّم في الأسبوع',day?'Delivered today':'Delivered this week',R.deliv,T.pDeliv);
+  L.push('');L.push('⏰ '+drL('متأخر','Late')+' ('+R.late.length+')');
+  list(R.late,function(z){return z.o.no+drPj(z.o)+' — '+drL('متأخر ','late ')+drDays(z.late)+' · '+drL('باقي ','remaining ')+fq(z.rem)+pcs});
+  L.push('');L.push('📆 '+drL('تسليمه خلال 7 أيام','Due in the next 7 days')+' ('+R.due.length+')');
+  list(R.due,function(z){return z.o.no+drPj(z.o)+' — '+fd(z.o.due)+' ('+(z.inDays?drL('بعد ','in ')+drDays(z.inDays):drL('النهارده','today'))+') · '+drL('باقي ','remaining ')+fq(z.rem)+pcs+(z.ready?' · '+drL('جاهز ','ready ')+fq(z.ready):'')});
+  L.push('');L.push('⏸ '+drL('واقف من '+STALL_DAYS+' أيام أو أكتر','No movement for '+STALL_DAYS+'+ days')+' ('+R.stall.length+')');
+  list(R.stall,function(z){return z.o.no+drPj(z.o)+' — '+drL('آخر حركة ','last movement ')+fd(z.last)+' ('+drDays(z.since)+')'});
+  L.push('');L.push('🧱 '+drL('خامات ناقصة','Materials short')+' ('+R.mats.length+drL(' أوردر',' orders')+')');
+  list(R.mats,function(z){return z.o.no+': '+z.lines.map(function(l){return (l.code?l.code+' ':'')+l.name+' '+drL('ناقص ','short ')+fq(l.sh)+(l.unit?' '+l.unit:'')+(l.code?' ('+drL('المخزن ','store ')+fq(l.stock)+')':'')}).join(sep)});
+  L.push('');
+  L.push('📦 '+drL('المفتوح: ','Open: ')+T.orders+drL(' أوردر',' orders')+' · '+drL('الباقي ','remaining ')+fq(T.rem)+drL(' من ',' of ')+fq(T.qty)+pcs);
+  L.push('   '+drL('جاهز للتسليم ','ready to deliver ')+fq(T.ready)+' · '+drL('عند الجلفنة ','at galvanizing ')+fq(T.out)+(T.hold?' · '+drL('موقوف ','on hold ')+T.hold:''));
+  return L.join('\n');
+}
+/* flat rows for CSV / Excel: one line per drawing or material */
+function dailyRows(R){
+  var H=[drL('البند في التقرير','Section'),drL('الأوردر','Order'),drL('اسم المشروع','Project'),drL('الرسمة / الخامة','Drawing / material'),drL('الكمية','Qty'),drL('تفاصيل','Details')],rows=[];
+  function mv(lab,gs){gs.forEach(function(g){g.items.forEach(function(i){rows.push([lab,g.o.no,pj(g.o),i.name,fq(i.qty),''])})})}
+  var day=R.days===1;
+  mv(day?drL('اتنتج النهارده','Produced today'):drL('اتنتج في الأسبوع','Produced this week'),R.prod);
+  mv(day?drL('اتبعت للجلفنة النهارده','Sent to galvanizing today'):drL('اتبعت للجلفنة في الأسبوع','Sent to galvanizing this week'),R.galv);
+  mv(day?drL('اتسلّم النهارده','Delivered today'):drL('اتسلّم في الأسبوع','Delivered this week'),R.deliv);
+  R.late.forEach(function(z){rows.push([drL('متأخر','Late'),z.o.no,pj(z.o),'',fq(z.rem),drL('متأخر ','late ')+drDays(z.late)+' · '+drL('التسليم المطلوب ','required ')+fd(z.o.due)])});
+  R.due.forEach(function(z){rows.push([drL('تسليمه خلال 7 أيام','Due in 7 days'),z.o.no,pj(z.o),'',fq(z.rem),fd(z.o.due)+' · '+drL('جاهز ','ready ')+fq(z.ready)])});
+  R.stall.forEach(function(z){rows.push([drL('واقف','No movement'),z.o.no,pj(z.o),'',fq(z.rem),drL('آخر حركة ','last movement ')+fd(z.last)+' ('+drDays(z.since)+')'])});
+  R.mats.forEach(function(z){z.lines.forEach(function(l){rows.push([drL('خامات ناقصة','Materials short'),z.o.no,pj(z.o),(l.code?l.code+' ':'')+l.name,fq(l.sh),drL('مطلوب ','required ')+fq(l.req)+' · '+drL('مستلم ','received ')+fq(l.rec)+(l.code?' · '+drL('في المخزن ','in store ')+fq(l.stock):'')+(l.unit?' · '+l.unit:'')])})});
+  var T=R.tot;rows.push([drL('المفتوح','Open totals'),String(T.orders),'','',fq(T.rem),drL('الكمية ','qty ')+fq(T.qty)+' · '+drL('اتنتج ','produced ')+fq(T.prod)+' · '+drL('اتسلّم ','delivered ')+fq(T.deliv)+' · '+drL('جاهز ','ready ')+fq(T.ready)+' · '+drL('عند الجلفنة ','at galvanizing ')+fq(T.out)]);
+  return {H:H,R:rows};
+}
+/* same quoting as csv(), but in the language on screen */
+function drCsv(rep){return '﻿'+[rep.H].concat(rep.R).map(function(r){return r.map(function(c){return '"'+String(c==null?'':c).replace(/"/g,'""')+'"'}).join(',')}).join('\r\n')}
+/* PDF (English, like the office report): drawn with the office-report machinery */
+OFFICE_PDF_X.daily=function(P){
+  var R=P.R||dailyData(S.drAt,S.rep==='weekly'?7:1),T=R.tot,wk=R.days>1,ttl=wk?'Weekly Management Report':'Daily Management Report',sub=(wk?'Period: '+fd(R.from)+' - '+fd(R.to):'Date: '+fd(R.at))+' - Division: '+(S.dv==='all'?'All':(S.dv==='bracket'?'BRACKET':'Steel'));
+  function sec(t,cnt){if(P.y()<120)P.newPage(ttl,sub);P.T(t+(cnt!=null?' ('+cnt+')':''),P.M,P.y(),{b:1,sz:11});P.y(P.y()-8)}
+  function none(){P.T('None.',P.M,P.y()-4,{sz:9,c:'mute'});P.y(P.y()-18)}
+  function nm(o){return String(o.no||'')+dSuf(o)}
+  P.newPage(ttl,sub);
+  P.kpi([[wk?'Produced (week)':'Produced (day)',fq(T.pProd),'prod'],[wk?'Sent to galv. (week)':'Sent to galvanizing',fq(T.pGalv),'galv'],[wk?'Delivered (week)':'Delivered (day)',fq(T.pDeliv),'ok'],['Late orders',String(R.late.length),'late'],['Due in 7 days',String(R.due.length),'head'],['No movement '+STALL_DAYS+'+ days',String(R.stall.length),'galv'],['Open pcs remaining',fq(T.rem),'ink']]);
+  [['Produced',R.prod],['Sent to galvanizing',R.galv],['Delivered',R.deliv]].forEach(function(s){
+    sec(s[0]+(wk?' this week':' today'),null);
+    if(!s[1].length){none();return}
+    var rows=[];s[1].forEach(function(g){g.items.forEach(function(i,k){rows.push([k?'':{t:nm(g.o),c:'ink'},k?'':pj(g.o)||'',i.name,fq(i.qty)])});});
+    rows.push([{t:'TOTAL',c:'ink'},'','',{t:fq(drSum(s[1])),c:'ink'}]);
+    P.table([{h:'PDO',w:60,f:1},{h:'Project',w:200},{h:'Drawing',w:200},{h:'Pieces',w:80,al:'r'}],rows,{rh:18,sub:sub});
+  });
+  sec('Late orders',R.late.length);
+  if(R.late.length)P.table([{h:'PDO',w:60,f:1},{h:'Project',w:200},{h:'Required',w:90},{h:'Days late',w:80,al:'r'},{h:'Pieces remaining',w:100,al:'r'},{h:'Status',w:120}],R.late.map(function(z){return [{t:nm(z.o),c:'ink'},pj(z.o)||'',fd(z.o.due),{t:String(z.late),c:'late'},fq(z.rem),ST[z.x.st]]}),{rh:18,sub:sub});else none();
+  sec('Due in the next 7 days',R.due.length);
+  if(R.due.length)P.table([{h:'PDO',w:60,f:1},{h:'Project',w:200},{h:'Required',w:90},{h:'Days left',w:70,al:'r'},{h:'Pieces remaining',w:100,al:'r'},{h:'Ready',w:70,al:'r'},{h:'Status',w:110}],R.due.map(function(z){return [{t:nm(z.o),c:'ink'},pj(z.o)||'',fd(z.o.due),String(z.inDays),fq(z.rem),fq(z.ready),ST[z.x.st]]}),{rh:18,sub:sub});else none();
+  sec('No movement for '+STALL_DAYS+'+ days',R.stall.length);
+  if(R.stall.length)P.table([{h:'PDO',w:60,f:1},{h:'Project',w:200},{h:'Last movement',w:100},{h:'Days',w:70,al:'r'},{h:'Pieces remaining',w:100,al:'r'},{h:'Status',w:120}],R.stall.map(function(z){return [{t:nm(z.o),c:'ink'},pj(z.o)||'',fd(z.last),{t:String(z.since),c:'late'},fq(z.rem),ST[z.x.st]]}),{rh:18,sub:sub});else none();
+  sec('Materials short',R.mats.length);
+  var mr=[];R.mats.forEach(function(z){z.lines.forEach(function(l,k){mr.push([k?'':{t:nm(z.o),c:'ink'},l.code,l.name,l.unit,fq(l.req),fq(l.rec),l.code?fq(l.stock):'-',{t:fq(l.sh),c:'late'}])})});
+  if(mr.length)P.table([{h:'PDO',w:50,f:1},{h:'Code',w:60},{h:'Material',w:200},{h:'Unit',w:40},{h:'Required',w:60,al:'r'},{h:'Received',w:60,al:'r'},{h:'In store',w:60,al:'r'},{h:'Short',w:60,al:'r'}],mr,{rh:18,sub:sub});else none();
+  sec('Open orders',null);
+  P.table([{h:'Open orders',w:80,al:'r'},{h:'Ordered pcs',w:90,al:'r'},{h:'Produced',w:90,al:'r'},{h:'Delivered',w:90,al:'r'},{h:'Remaining',w:90,al:'r'},{h:'Ready to deliver',w:100,al:'r'},{h:'At galvanizing',w:90,al:'r'},{h:'On hold',w:70,al:'r'}],[[String(T.orders),fq(T.qty),fq(T.prod),fq(T.deliv),{t:fq(T.rem),c:'ink'},fq(T.ready),fq(T.out),String(T.hold)]],{rh:20,sub:sub});
+};
+function saveDailyPdf(msg){
+  msg.textContent='جاري تجهيز التقرير...';
+  buildOfficePdf('daily').then(function(bytes){
+    return dl.save({filename:'METAPLEX_'+(S.rep==='weekly'?'Weekly':'Daily')+'_Report_'+(S.drAt||today())+'.pdf',data:bytes}).then(function(){msg.textContent='اتحفظ.'});
+  }).catch(function(e){msg.textContent=(e&&e.code==='declined')?'':'تعذر تجهيز ملف PDF. جرّب «نسخ للواتساب» أو التحميل CSV.'});
+}
+function vDaily(){
+  var wk=S.rep==='weekly',td=today();if(S.drAt&&S.drAt>td)S.drAt='';
+  var R=dailyData(S.drAt||td,wk?7:1),T=R.tot,msg=h('span',{class:'small-t',id:'dlmsg'});
+  var sel=h('select',{class:'in',id:'rep','aria-label':'التقرير',onchange:function(e){S.rep=e.target.value;render()}},REPS.map(function(r){return h('option',{value:r[0]},r[1])}));sel.value=S.rep;
+  var bar=h('div',{class:'bar'},sel,
+    [['daily','يوم'],['weekly','آخر 7 أيام']].map(function(c){return h('button',{class:'chip',type:'button','aria-pressed':String(S.rep===c[0]),onclick:function(){S.rep=c[0];render()}},c[1])}),
+    h('label',{class:'small-t',for:'dr-at'},wk?'لحد يوم':'اليوم'),
+    h('input',{class:'in',id:'dr-at',type:'date',max:td,value:S.drAt||td,onchange:function(e){S.drAt=e.target.value===td?'':e.target.value;render()}}),
+    S.drAt?h('button',{class:'btn small',type:'button',onclick:function(){S.drAt='';render()}},'النهارده'):null,
+    h('span',{class:'sp'}),msg,
+    h('button',{class:'btn primary',type:'button',onclick:function(){copyText(dailyText(dailyData(S.drAt||today(),wk?7:1)),msg)}},'نسخ للواتساب'),
+    dl?h('button',{class:'btn',type:'button',onclick:function(){saveDailyPdf(msg)}},'PDF'):null,
+    dl?h('button',{class:'btn',type:'button',onclick:function(){
+      dl.save({filename:'metaplex-'+S.rep+'-'+(S.drAt||today())+'.csv',data:drCsv(dailyRows(dailyData(S.drAt||today(),wk?7:1)))}).then(function(){msg.textContent='اتحفظ.'}).catch(function(e){msg.textContent=(e&&e.code==='declined')?'':'تعذر تحميل الملف.'});
+    }},'تحميل (يفتح في Excel)'):null);
+  var dvb=h('div',{class:'bar',style:'margin-top:8px'},h('span',{class:'small-t'},'القسم:'),
+    [['all','الكل']].concat(DIVS).map(function(c){return h('button',{class:'chip',type:'button','aria-pressed':String(S.dv===c[0]),onclick:function(){S.dv=c[0];render()}},c[1])}));
+  var note=h('div',{class:'small-t',style:'margin:6px 0 10px'},wk?[h('span',null,'الحركة من'),' '+fd(R.from)+' ',h('span',null,'لحد'),' '+fd(R.to)+'. ']:[h('span',null,'الحركة يوم'),' '+fd(R.at)+'. '],h('span',null,'المتأخر والواقف والخامات والمفتوح محسوبين لحد آخر اليوم ده من الحركات المتسجلة. الخامات والمخزن بالرصيد الحالي. مفيش حاجة بتتسجل من التقرير.'));
+  var tiles=h('div',{class:'tiles',style:'margin-bottom:10px'},
+    tile(wk?'اتنتج في الأسبوع':'اتنتج النهارده',fq(T.pProd),'قطعة','info'),
+    tile(wk?'اتبعت للجلفنة في الأسبوع':'اتبعت للجلفنة النهارده',fq(T.pGalv),'قطعة'),
+    tile(wk?'اتسلّم في الأسبوع':'اتسلّم النهارده',fq(T.pDeliv),'قطعة','ok'),
+    tile('متأخر',String(R.late.length),'أوردر',R.late.length?'late':'ok'),
+    tile('تسليمه خلال 7 أيام',String(R.due.length),'أوردر'),
+    tile('واقف من '+STALL_DAYS+' أيام أو أكتر',String(R.stall.length),'أوردر',R.stall.length?'soon':''),
+    tile('خامات ناقصة',String(R.mats.length),'أوردر',R.mats.length?'soon':''),
+    tile('الباقي في المفتوح',fq(T.rem),fq(T.orders)+' أوردر · من '+fq(T.qty)+' قطعة'));
+  function oCell(o){return h('div',null,h('div',{class:'no'},o.no,' ',dTag(o)),h('div',{class:'small-t'},pj(o)||''))}
+  function click(o){return function(){openDetail(o.id)}}
+  function mvSec(t,gs){
+    if(!gs.length)return [h('h2',{class:'sec'},t),h('div',{class:'small-t'},'مفيش.')];
+    var rs=[];gs.forEach(function(g){g.items.forEach(function(i,k){rs.push(row([k?'':oCell(g.o),i.name,h('b',{class:'num'},fq(i.qty))],'click',click(g.o)))})});
+    rs.push(row([h('b',null,'الإجمالي'),'',h('b',{class:'num'},fq(drSum(gs)))]));
+    return [h('h2',{class:'sec'},t+' ('+fq(drSum(gs))+' قطعة)'),tbl(['الأوردر','الرسمة','الكمية'],rs,520)];
+  }
+  function sec(t,list,head,fn,minw){return [h('h2',{class:'sec'},t+' ('+list.length+')'),list.length?tbl(head,list.map(fn),minw||760):h('div',{class:'small-t'},'مفيش.')]}
+  var pre=h('pre',{style:'white-space:pre-wrap;direction:rtl;font:inherit;font-size:13px;margin:8px 0 0;padding:10px;border:1px solid var(--line);border-radius:8px;max-width:520px','data-noi18n':''},dailyText(R));
+  return [bar,dvb,note,tiles,
+    mvSec(wk?'🏭 اتنتج في الأسبوع':'🏭 اتنتج النهارده',R.prod),
+    mvSec(wk?'🔥 اتبعت للجلفنة في الأسبوع':'🔥 اتبعت للجلفنة النهارده',R.galv),
+    mvSec(wk?'🚚 اتسلّم في الأسبوع':'🚚 اتسلّم النهارده',R.deliv),
+    sec('⏰ متأخر',R.late,['الأوردر','التسليم المطلوب','متأخر (أيام)','الباقي (قطعة)','الحالة'],function(z){return row([oCell(z.o),h('span',{class:'num'},fd(z.o.due)),h('b',{class:'num',style:'color:var(--late)'},String(z.late)),h('span',{class:'num'},fq(z.rem)),pill(z.x.st)],'click late',click(z.o))}),
+    sec('📆 تسليمه خلال 7 أيام',R.due,['الأوردر','التسليم المطلوب','فاضل (أيام)','الباقي (قطعة)','جاهز للتسليم','الحالة'],function(z){return row([oCell(z.o),h('span',{class:'num'},fd(z.o.due)),h('span',{class:'num'},String(z.inDays)),h('span',{class:'num'},fq(z.rem)),h('span',{class:'num'},fq(z.ready)),pill(z.x.st)],'click',click(z.o))}),
+    sec('⏸ واقف من '+STALL_DAYS+' أيام أو أكتر',R.stall,['الأوردر','آخر حركة','من (أيام)','الباقي (قطعة)','الحالة'],function(z){return row([oCell(z.o),h('span',{class:'num'},fd(z.last)),h('b',{class:'num'},String(z.since)),h('span',{class:'num'},fq(z.rem)),pill(z.x.st)],'click',click(z.o))}),
+    sec('🧱 خامات ناقصة',R.mats,['الأوردر','الخامات الناقصة (المطلوب / المستلم / في المخزن / الناقص)'],function(z){return row([oCell(z.o),h('div',null,z.lines.map(function(l){
+      return h('div',{class:'small-t'},h('b',null,(l.code?l.code+' · ':'')+l.name),' — '+fq(l.req)+' / '+fq(l.rec)+' / '+(l.code?fq(l.stock):'—')+' / ',h('b',{style:'color:var(--late)'},fq(l.sh)),l.unit?' '+l.unit:'')}))],'click',click(z.o))}),
+    h('h2',{class:'sec'},'📱 نص الواتساب'),pre];
+}
+/* header shortcut, next to تقرير للمكتب */
+(function(){var ob=$('btn-office');if(!ob||$('btn-daily'))return;
+  var b=h('button',{class:'btn',id:'btn-daily',type:'button',onclick:function(){S.rep='daily';S.drAt='';go('reports')}},'📊 تقرير اليوم');ob.parentNode.insertBefore(b,ob);
+  /* the WhatsApp preview is built in the UI language: rebuild it when the language changes */
+  ['lang-ar','lang-en','lang-both'].forEach(function(k){var e=$(k);if(e)e.addEventListener('click',function(){if(S.tab==='reports'&&(S.rep==='daily'||S.rep==='weekly'))sched()})})})();
+/* ===== end daily report ===== */
 
 /* ---------- manual entry form ---------- */
 function vEntry(){
