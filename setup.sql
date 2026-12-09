@@ -1,6 +1,7 @@
 -- METAPLEX STEEL: run this once in Supabase → SQL Editor → New query → Run
 
--- 1) Data table (one row per record: orders, mats, prod, galv, qc, deliv, docs, settings)
+-- 1) Data table (one row per record: orders, mats, prod, galv, qc, deliv, docs, settings, stock, log)
+--    "log" = activity log (who changed what). It uses this same table, so no extra SQL is needed.
 create table if not exists public.docs (
   col text not null,
   id  text not null,
