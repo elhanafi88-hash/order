@@ -1302,11 +1302,14 @@ function openAlloc(code,div,hint){
      so issuing never makes received exceed required, and material received straight to the order is never taken from the store.
    Every issue writes a stock move {t:'issue',orderId,matId,res} through moveStock (qty and move together, like every other stock change). */
 MVL.issue='صرف لأوردر';
-var ISSUE_RULE='القاعدة: «استلام» = خامة جاية من المورد للأوردر على طول ومش بتدخل المخزن. «حجز» = بتتخصم من رصيد المخزن وتتحسب متوفرة للأوردر. «صرف» = بتطلع للإنتاج: بيتصرف الأول من المحجوز للأوردر (من غير ما يتخصم من المخزن تاني) وبعدين من رصيد المخزن الحر على قد الناقص بس. كده مفيش كمية بتتحسب مرتين.';
+var ISSUE_RULE='القاعدة: «استلام» = خامة جاية من المورد للأوردر على طول ومش بتدخل المخزن. «حجز» = بتتخصم من رصيد المخزن وتتحسب متوفرة للأوردر. «صرف» = بتطلع للإنتاج: بيتصرف الأول من المحجوز للأوردر (من غير ما يتخصم من المخزن تاني)، وبعدين من المستلم على الأوردر على طول (من غير أي حركة مخزن)، وبعدين من رصيد المخزن الحر على قد الناقص بس. كده مفيش كمية بتتحسب مرتين.';
 function issueInfo(m){
   var ms=matState(m),div=matDiv(m),res=Math.max(0,n(m.fromStock)),free=sk(m.code)?Math.max(0,stockFree(m.code,div)):0,used=Math.max(0,n(m.used));
-  var left=Math.max(0,r3(ms.req-used)),max=r3(Math.max(0,Math.min(left,res+Math.min(free,ms.sh))));
-  return {req:ms.req,rec:ms.rec,sh:ms.sh,used:used,left:left,res:res,free:free,max:max,div:div};
+  var left=Math.max(0,r3(ms.req-used));
+  /* received straight to the order and not issued yet: received − issued − still reserved (reserving and issuing keep this number unchanged; only a direct receipt raises it) */
+  var dir=Math.max(0,r3(n(m.received)-used-res));
+  var max=r3(Math.max(0,Math.min(left,res+dir+Math.min(free,ms.sh))));
+  return {req:ms.req,rec:ms.rec,sh:ms.sh,used:used,left:left,res:res,dir:dir,free:free,max:max,div:div};
 }
 /* does the writes; returns '' or an Arabic error */
 function issueStock(m,q,date,note){
@@ -1315,12 +1318,14 @@ function issueStock(m,q,date,note){
   if(!isOpenMat(m))return 'الأوردر ده مقفول أو مش موجود.';
   if(!(q>0))return 'اكتب الكمية اللي هتتصرف.';
   var I=issueInfo(m);
-  if(q>I.max+1e-9)return 'أقصى صرف دلوقتي '+fq(I.max)+' '+(m.unit||'')+' (المحجوز للأوردر '+fq(I.res)+' + المتاح من المخزن على قد الناقص '+fq(Math.min(I.free,I.sh))+'، والباقي يتصرف '+fq(I.left)+').';
-  var fr=r3(Math.min(q,I.res)),ff=r3(q-fr),o=orderOf(m.orderId);date=date||today();note=String(note||'').trim();
+  if(q>I.max+1e-9)return 'أقصى صرف دلوقتي '+fq(I.max)+' '+(m.unit||'')+' (المحجوز للأوردر '+fq(I.res)+' + المستلم على الأوردر على طول '+fq(I.dir)+' + المتاح من المخزن على قد الناقص '+fq(Math.min(I.free,I.sh))+'، والباقي يتصرف '+fq(I.left)+').';
+  var fr=r3(Math.min(q,I.res)),fdir=r3(Math.min(q-fr,I.dir)),ff=r3(q-fr-fdir),o=orderOf(m.orderId);date=date||today();note=String(note||'').trim();
   var r=Object.assign({},m);r.used=r3(I.used+q);r.fromStock=r3(I.res-fr);
   if(ff>0){r.received=r3(n(m.received)+ff);r.receipts=(m.receipts||[]).concat([{date:date,qty:ff,src:'issue'}])}
-  r.issues=(m.issues||[]).concat([{date:date,qty:q,res:fr,free:ff,note:note,at:new Date().toISOString()}]);
-  moveStock(m.code,I.div,m.name,m.unit,-ff,{t:'issue',date:date,orderId:m.orderId,orderNo:o?o.no:'',matId:m.id,res:fr,note:note});
+  r.issues=(m.issues||[]).concat([{date:date,qty:q,res:fr,dir:fdir,free:ff,note:note,at:new Date().toISOString()}]);
+  /* the store is touched only for the reserved / free part; material received straight to the order is issued without any store move */
+  if(fr>0||ff>0)moveStock(m.code,I.div,m.name,m.unit,-ff,{t:'issue',date:date,orderId:m.orderId,orderNo:o?o.no:'',matId:m.id,res:fr,dir:fdir,note:note});
+  else if(typeof logAct==='function')logAct('stock.issue',m.orderId,'صرف لأوردر (مستلم على الأوردر على طول) · '+sk(m.code)+(m.name?' '+m.name:'')+': '+fq(q)+' '+(m.unit||''),[note?'ملاحظة: '+note:null,'من غير حركة مخزن']);
   persist('mats',r);
   return '';
 }
@@ -1344,16 +1349,16 @@ function openIssue(pre){
   }
   function drawTbl(ls){
     box.textContent='';
-    box.appendChild(tbl(['كود الخامة','الخامة','المطلوب','المتوفر','المصروف','الباقي يتصرف','محجوز للأوردر','في المخزن','أقصى صرف'],ls.map(function(m){var I=issueInfo(m);
-      return row([h('b',{class:'num'},sk(m.code)),h('div',null,m.name||'',m.itemId?h('div',{class:'small-t'},matItem(m)):null),fq(I.req),fq(I.rec),fq(I.used),I.left?h('b',{class:'num'},fq(I.left)):'✓',fq(I.res),fq(I.free),I.max?h('b',{class:'num',style:'color:var(--ok)'},fq(I.max)):'0'],m.id===ms.value?'touched':'',function(){ms.value=m.id;drawTbl(ls);upd(true)})}),760));
+    box.appendChild(tbl(['كود الخامة','الخامة','المطلوب','المتوفر','المصروف','الباقي يتصرف','محجوز للأوردر','مستلم على الأوردر','في المخزن','أقصى صرف'],ls.map(function(m){var I=issueInfo(m);
+      return row([h('b',{class:'num'},sk(m.code)),h('div',null,m.name||'',m.itemId?h('div',{class:'small-t'},matItem(m)):null),fq(I.req),fq(I.rec),fq(I.used),I.left?h('b',{class:'num'},fq(I.left)):'✓',fq(I.res),fq(I.dir),fq(I.free),I.max?h('b',{class:'num',style:'color:var(--ok)'},fq(I.max)):'0'],m.id===ms.value?'touched':'',function(){ms.value=m.id;drawTbl(ls);upd(true)})}),760));
   }
   function upd(reset){
     var m=cur();err.textContent='';info.textContent='';if(!m)return;var I=issueInfo(m);
     if(reset)q.value=I.max?String(I.max):'';
-    var v=r3(n(q.value)),fr=Math.min(v,I.res),ff=Math.max(0,r3(v-fr));
+    var v=r3(n(q.value)),fr=Math.min(v,I.res),fdi=Math.min(Math.max(0,r3(v-fr)),I.dir),ff=Math.max(0,r3(v-fr-fdi));
     info.appendChild(h('div',{class:'small-t'},(sk(m.code)+' · '+(m.name||''))+' — المطلوب '+fq(I.req)+' · المصروف '+fq(I.used)+' · الباقي يتصرف '+fq(I.left)+' '+(m.unit||'')));
-    if(v>0)info.appendChild(h('div',{class:'small-t'},'هيتصرف '+fq(v)+': '+fq(fr)+' من المحجوز للأوردر + '+fq(ff)+' من رصيد '+(I.div==='bracket'?'مخزن BRACKET':'مخزن الحديد')+' (يفضل فيه '+fq(r3(I.free-ff))+').'));
-    if(!I.max)info.appendChild(h('div',{class:'small-t',style:'color:var(--late)'},I.left<=0?'الخامة دي اتصرفت كلها.':(I.sh<=0&&I.res<=0?'الخامة دي متوفرة للأوردر من استلام مباشر، مش من المخزن، فمفيش صرف من المخزن.':'المخزن مفيهوش رصيد من الكود ده.')));
+    if(v>0)info.appendChild(h('div',{class:'small-t'},'هيتصرف '+fq(v)+': '+fq(fr)+' من المحجوز للأوردر + '+(fdi?fq(fdi)+' من المستلم على الأوردر على طول (من غير حركة مخزن) + ':'')+fq(ff)+' من رصيد '+(I.div==='bracket'?'مخزن BRACKET':'مخزن الحديد')+' (يفضل فيه '+fq(r3(I.free-ff))+').'));
+    if(!I.max)info.appendChild(h('div',{class:'small-t',style:'color:var(--late)'},I.left<=0?'الخامة دي اتصرفت كلها.':'المخزن مفيهوش رصيد من الكود ده، ومفيش مستلم على الأوردر لسه ما اتصرفش.'));
   }
   os.addEventListener('change',function(){fillM()});ms.addEventListener('change',function(){drawTbl(issueMats(os.value,pre.code,pre.div));upd(true)});q.addEventListener('input',function(){upd(false)});
   openModal('صرف خامة لأوردر',h('div',null,
@@ -1945,6 +1950,9 @@ function dailyData(at,days){
     .map(function(x){return {x:x,o:x.o,inDays:dayDiff(x.o.due,at),rem:drRem(x),ready:x.t.ready}});
   R.stall=open.filter(function(x){return x.lastMove&&x.attn.some(function(r){return r[0]==='stall'})}).sort(function(a,b){return a.lastMove.localeCompare(b.lastMove)||byNo(a.o,b.o)})
     .map(function(x){return {x:x,o:x.o,last:x.lastMove,since:dayDiff(at,x.lastMove),rem:drRem(x)}});
+  /* never started: no movement at all, created STALL_DAYS+ days ago (owner's request 09/12/2026) */
+  R.nostart=open.filter(function(x){return !x.lastMove&&x.attn.some(function(r){return r[0]==='nomove'})}).map(function(x){var ref=x.o.pdoDate||String(x.o.createdAt||'').slice(0,10);return {x:x,o:x.o,ref:ref,since:ref?dayDiff(at,ref):0,rem:drRem(x)}})
+    .sort(function(a,b){return b.since-a.since||byNo(a.o,b.o)});
   R.mats=[];open.forEach(function(x){
     var ls=D.mats.filter(function(m){return m.orderId===x.o.id&&n(m.required)>n(m.received)}).map(function(m){var ms=matState(m);
       return {m:m,code:sk(m.code),name:m.name||'',unit:m.unit||'',req:ms.req,rec:ms.rec,sh:ms.sh,stock:sk(m.code)?stockFree(m.code,divOf(x.o)):0}});
@@ -1977,6 +1985,8 @@ function dailyText(R){
   list(R.due,function(z){return z.o.no+drPj(z.o)+' — '+fd(z.o.due)+' ('+(z.inDays?drL('بعد ','in ')+drDays(z.inDays):drL('النهارده','today'))+') · '+drL('باقي ','remaining ')+fq(z.rem)+pcs+(z.ready?' · '+drL('جاهز ','ready ')+fq(z.ready):'')});
   L.push('');L.push('⏸ '+drL('واقف من '+STALL_DAYS+' أيام أو أكتر','No movement for '+STALL_DAYS+'+ days')+' ('+R.stall.length+')');
   list(R.stall,function(z){return z.o.no+drPj(z.o)+' — '+drL('آخر حركة ','last movement ')+fd(z.last)+' ('+drDays(z.since)+')'});
+  L.push('');L.push('🕓 '+drL('لسه ما بدأش من '+STALL_DAYS+' أيام أو أكتر','Not started for '+STALL_DAYS+'+ days')+' ('+R.nostart.length+')');
+  list(R.nostart,function(z){return z.o.no+drPj(z.o)+' — '+drL('من ','since ')+fd(z.ref)+' ('+drDays(z.since)+')'+' · '+fq(z.rem)+pcs});
   L.push('');L.push('🧱 '+drL('خامات ناقصة','Materials short')+' ('+R.mats.length+drL(' أوردر',' orders')+')');
   list(R.mats,function(z){return z.o.no+': '+z.lines.map(function(l){return (l.code?l.code+' ':'')+l.name+' '+drL('ناقص ','short ')+fq(l.sh)+(l.unit?' '+l.unit:'')+(l.code?' ('+drL('المخزن ','store ')+fq(l.stock)+')':'')}).join(sep)});
   L.push('');
@@ -1995,6 +2005,7 @@ function dailyRows(R){
   R.late.forEach(function(z){rows.push([drL('متأخر','Late'),z.o.no,pj(z.o),'',fq(z.rem),drL('متأخر ','late ')+drDays(z.late)+' · '+drL('التسليم المطلوب ','required ')+fd(z.o.due)])});
   R.due.forEach(function(z){rows.push([drL('تسليمه خلال 7 أيام','Due in 7 days'),z.o.no,pj(z.o),'',fq(z.rem),fd(z.o.due)+' · '+drL('جاهز ','ready ')+fq(z.ready)])});
   R.stall.forEach(function(z){rows.push([drL('واقف','No movement'),z.o.no,pj(z.o),'',fq(z.rem),drL('آخر حركة ','last movement ')+fd(z.last)+' ('+drDays(z.since)+')'])});
+  R.nostart.forEach(function(z){rows.push([drL('لسه ما بدأش','Not started'),z.o.no,pj(z.o),'',fq(z.rem),drL('من ','since ')+fd(z.ref)+' ('+drDays(z.since)+')'])});
   R.mats.forEach(function(z){z.lines.forEach(function(l){rows.push([drL('خامات ناقصة','Materials short'),z.o.no,pj(z.o),(l.code?l.code+' ':'')+l.name,fq(l.sh),drL('مطلوب ','required ')+fq(l.req)+' · '+drL('مستلم ','received ')+fq(l.rec)+(l.code?' · '+drL('في المخزن ','in store ')+fq(l.stock):'')+(l.unit?' · '+l.unit:'')])})});
   var T=R.tot;rows.push([drL('المفتوح','Open totals'),String(T.orders),'','',fq(T.rem),drL('الكمية ','qty ')+fq(T.qty)+' · '+drL('اتنتج ','produced ')+fq(T.prod)+' · '+drL('اتسلّم ','delivered ')+fq(T.deliv)+' · '+drL('جاهز ','ready ')+fq(T.ready)+' · '+drL('عند الجلفنة ','at galvanizing ')+fq(T.out)]);
   return {H:H,R:rows};
@@ -2022,6 +2033,8 @@ OFFICE_PDF_X.daily=function(P){
   if(R.due.length)P.table([{h:'PDO',w:60,f:1},{h:'Project',w:200},{h:'Required',w:90},{h:'Days left',w:70,al:'r'},{h:'Pieces remaining',w:100,al:'r'},{h:'Ready',w:70,al:'r'},{h:'Status',w:110}],R.due.map(function(z){return [{t:nm(z.o),c:'ink'},pj(z.o)||'',fd(z.o.due),String(z.inDays),fq(z.rem),fq(z.ready),ST[z.x.st]]}),{rh:18,sub:sub});else none();
   sec('No movement for '+STALL_DAYS+'+ days',R.stall.length);
   if(R.stall.length)P.table([{h:'PDO',w:60,f:1},{h:'Project',w:200},{h:'Last movement',w:100},{h:'Days',w:70,al:'r'},{h:'Pieces remaining',w:100,al:'r'},{h:'Status',w:120}],R.stall.map(function(z){return [{t:nm(z.o),c:'ink'},pj(z.o)||'',fd(z.last),{t:String(z.since),c:'late'},fq(z.rem),ST[z.x.st]]}),{rh:18,sub:sub});else none();
+  sec('Not started for '+STALL_DAYS+'+ days',R.nostart.length);
+  if(R.nostart.length)P.table([{h:'PDO',w:60,f:1},{h:'Project',w:200},{h:'PDO date',w:100},{h:'Days',w:70,al:'r'},{h:'Pieces',w:100,al:'r'},{h:'Status',w:120}],R.nostart.map(function(z){return [{t:nm(z.o),c:'ink'},pj(z.o)||'',fd(z.ref),{t:String(z.since),c:'late'},fq(z.rem),ST[z.x.st]]}),{rh:18,sub:sub});else none();
   sec('Materials short',R.mats.length);
   var mr=[];R.mats.forEach(function(z){z.lines.forEach(function(l,k){mr.push([k?'':{t:nm(z.o),c:'ink'},l.code,l.name,l.unit,fq(l.req),fq(l.rec),l.code?fq(l.stock):'-',{t:fq(l.sh),c:'late'}])})});
   if(mr.length)P.table([{h:'PDO',w:50,f:1},{h:'Code',w:60},{h:'Material',w:200},{h:'Unit',w:40},{h:'Required',w:60,al:'r'},{h:'Received',w:60,al:'r'},{h:'In store',w:60,al:'r'},{h:'Short',w:60,al:'r'}],mr,{rh:18,sub:sub});else none();
@@ -2059,6 +2072,7 @@ function vDaily(){
     tile('متأخر',String(R.late.length),'أوردر',R.late.length?'late':'ok'),
     tile('تسليمه خلال 7 أيام',String(R.due.length),'أوردر'),
     tile('واقف من '+STALL_DAYS+' أيام أو أكتر',String(R.stall.length),'أوردر',R.stall.length?'soon':''),
+    tile('لسه ما بدأش من '+STALL_DAYS+' أيام أو أكتر',String(R.nostart.length),'أوردر',R.nostart.length?'soon':''),
     tile('خامات ناقصة',String(R.mats.length),'أوردر',R.mats.length?'soon':''),
     tile('الباقي في المفتوح',fq(T.rem),fq(T.orders)+' أوردر · من '+fq(T.qty)+' قطعة'));
   function oCell(o){return h('div',null,h('div',{class:'no'},o.no,' ',dTag(o)),h('div',{class:'small-t'},pj(o)||''))}
@@ -2078,6 +2092,7 @@ function vDaily(){
     sec('⏰ متأخر',R.late,['الأوردر','التسليم المطلوب','متأخر (أيام)','الباقي (قطعة)','الحالة'],function(z){return row([oCell(z.o),h('span',{class:'num'},fd(z.o.due)),h('b',{class:'num',style:'color:var(--late)'},String(z.late)),h('span',{class:'num'},fq(z.rem)),pill(z.x.st)],'click late',click(z.o))}),
     sec('📆 تسليمه خلال 7 أيام',R.due,['الأوردر','التسليم المطلوب','فاضل (أيام)','الباقي (قطعة)','جاهز للتسليم','الحالة'],function(z){return row([oCell(z.o),h('span',{class:'num'},fd(z.o.due)),h('span',{class:'num'},String(z.inDays)),h('span',{class:'num'},fq(z.rem)),h('span',{class:'num'},fq(z.ready)),pill(z.x.st)],'click',click(z.o))}),
     sec('⏸ واقف من '+STALL_DAYS+' أيام أو أكتر',R.stall,['الأوردر','آخر حركة','من (أيام)','الباقي (قطعة)','الحالة'],function(z){return row([oCell(z.o),h('span',{class:'num'},fd(z.last)),h('b',{class:'num'},String(z.since)),h('span',{class:'num'},fq(z.rem)),pill(z.x.st)],'click',click(z.o))}),
+    sec('🕓 لسه ما بدأش من '+STALL_DAYS+' أيام أو أكتر',R.nostart,['الأوردر','تاريخ الأوردر','من (أيام)','الكمية (قطعة)','الحالة'],function(z){return row([oCell(z.o),h('span',{class:'num'},fd(z.ref)),h('b',{class:'num'},String(z.since)),h('span',{class:'num'},fq(z.rem)),pill(z.x.st)],'click',click(z.o))}),
     sec('🧱 خامات ناقصة',R.mats,['الأوردر','الخامات الناقصة (المطلوب / المستلم / في المخزن / الناقص)'],function(z){return row([oCell(z.o),h('div',null,z.lines.map(function(l){
       return h('div',{class:'small-t'},h('b',null,(l.code?l.code+' · ':'')+l.name),' — '+fq(l.req)+' / '+fq(l.rec)+' / '+(l.code?fq(l.stock):'—')+' / ',h('b',{style:'color:var(--late)'},fq(l.sh)),l.unit?' '+l.unit:'')}))],'click',click(z.o))}),
     h('h2',{class:'sec'},'📱 نص الواتساب'),pre];
@@ -3622,7 +3637,7 @@ Object.assign(DICT,{"حد تاني عدّل الأوردر ده، افتحه ت�
 /* ===== daily report + stock issue: English labels ===== */
 Object.assign(DICT,{"📊 تقرير اليوم للإدارة":"📊 Daily management report","📊 تقرير الأسبوع للإدارة":"📊 Weekly management report","📊 تقرير اليوم":"📊 Daily report","آخر 7 أيام":"Last 7 days","لحد يوم":"Up to","اليوم":"Day","النهارده":"Today","نسخ للواتساب":"Copy for WhatsApp","يوم":"day",
   "اتنتج النهارده":"Produced today","اتنتج في الأسبوع":"Produced this week","اتبعت للجلفنة النهارده":"Sent to galvanizing today","اتبعت للجلفنة في الأسبوع":"Sent to galvanizing this week","اتسلّم النهارده":"Delivered today","اتسلّم في الأسبوع":"Delivered this week",
-  "تسليمه خلال 7 أيام":"Due in the next 7 days","واقف من 7 أيام أو أكتر":"No movement for 7+ days","الباقي في المفتوح":"Remaining in open orders","مفيش.":"None.","كودات ليها رصيد في المخزن:":"Codes with a store balance:","🏭 اتنتج النهارده":"🏭 Produced today","🏭 اتنتج في الأسبوع":"🏭 Produced this week","🔥 اتبعت للجلفنة النهارده":"🔥 Sent to galvanizing today","🔥 اتبعت للجلفنة في الأسبوع":"🔥 Sent to galvanizing this week","🚚 اتسلّم النهارده":"🚚 Delivered today","🚚 اتسلّم في الأسبوع":"🚚 Delivered this week","⏰ متأخر":"⏰ Late","📆 تسليمه خلال 7 أيام":"📆 Due in the next 7 days","⏸ واقف من 7 أيام أو أكتر":"⏸ No movement for 7+ days","🧱 خامات ناقصة":"🧱 Materials short","جاري تجهيز التقرير...":"Preparing the report...","📱 نص الواتساب":"📱 WhatsApp text",
+  "تسليمه خلال 7 أيام":"Due in the next 7 days","لسه ما بدأش من 7 أيام أو أكتر":"Not started for 7+ days","🕓 لسه ما بدأش من 7 أيام أو أكتر":"🕓 Not started for 7+ days","الكمية (قطعة)":"Qty (pcs)","واقف من 7 أيام أو أكتر":"No movement for 7+ days","الباقي في المفتوح":"Remaining in open orders","مفيش.":"None.","كودات ليها رصيد في المخزن:":"Codes with a store balance:","🏭 اتنتج النهارده":"🏭 Produced today","🏭 اتنتج في الأسبوع":"🏭 Produced this week","🔥 اتبعت للجلفنة النهارده":"🔥 Sent to galvanizing today","🔥 اتبعت للجلفنة في الأسبوع":"🔥 Sent to galvanizing this week","🚚 اتسلّم النهارده":"🚚 Delivered today","🚚 اتسلّم في الأسبوع":"🚚 Delivered this week","⏰ متأخر":"⏰ Late","📆 تسليمه خلال 7 أيام":"📆 Due in the next 7 days","⏸ واقف من 7 أيام أو أكتر":"⏸ No movement for 7+ days","🧱 خامات ناقصة":"🧱 Materials short","جاري تجهيز التقرير...":"Preparing the report...","📱 نص الواتساب":"📱 WhatsApp text",
   "متأخر (أيام)":"Days late","الباقي (قطعة)":"Remaining (pcs)","فاضل (أيام)":"Days left","آخر حركة":"Last movement","من (أيام)":"Days","الخامات الناقصة (المطلوب / المستلم / في المخزن / الناقص)":"Short materials (required / received / in store / short)",
   "الحركة يوم":"Movements on","الحركة من":"Movements from","لحد":"to",
   "صرف لأوردر":"Issue to order","صرف خامة لأوردر":"Issue material to an order","📤 صرف خامة لأوردر":"📤 Issue material to an order","📤 صرف لأوردر":"📤 Issue to order","📤 صرف من المخزن":"📤 Issue from store","صرف":"Issue","حفظ الصرف":"Save issue",
@@ -3630,9 +3645,9 @@ Object.assign(DICT,{"📊 تقرير اليوم للإدارة":"📊 Daily mana
   "خامات الأوردر (اضغط على سطر لاختياره):":"Order materials (click a row to pick it):","يتصرف لحد":"can issue up to","هيتصرف":"Will issue","من المحجوز للأوردر":"from the order's reservation","من رصيد":"from the balance of","يفضل فيه":"leaves","الباقي يتصرف ":"left to issue ",
   "📋 النواقص وطلب الشراء":"📋 Shortages & purchase request","النواقص مقابل المخزن":"Shortages vs store","الأوردرات ناقصها":"Orders still need","المخزن يكفي":"Store covers it","📝 سجّل طلب شراء للناقص":"📝 Record purchase request for shortages","كل الناقص متسجّل له طلب.":"Every shortage already has a request.",
   "مفيش نواقص في الأوردرات المفتوحة":"No shortages in open orders","كل الخامات المطلوبة متوفرة للأوردرات.":"All required materials are covered for the orders.","سبب الفرق (لازم)":"Reason for the difference (required)","سبب الفرق":"Reason for the difference",
-  "مفيش أوردر مفتوح ليه خامة بكود":"No open order has a material with a code","اختار الخامة.":"Choose the material.","الخامة دي اتصرفت كلها.":"This material is fully issued.","المخزن مفيهوش رصيد من الكود ده.":"The store has no balance of this code.","اكتب الكمية اللي هتتصرف.":"Enter the quantity to issue."});
+  "مفيش أوردر مفتوح ليه خامة بكود":"No open order has a material with a code","اختار الخامة.":"Choose the material.","الخامة دي اتصرفت كلها.":"This material is fully issued.","مستلم على الأوردر":"Received to order","المستلم على الأوردر على طول":"received straight to the order","من المستلم على الأوردر على طول (من غير حركة مخزن)":"from material received straight to the order (no store movement)","المخزن مفيهوش رصيد من الكود ده، ومفيش مستلم على الأوردر لسه ما اتصرفش.":"The store has no balance of this code, and nothing received to the order is left to issue.","المخزن مفيهوش رصيد من الكود ده.":"The store has no balance of this code.","اكتب الكمية اللي هتتصرف.":"Enter the quantity to issue."});
 Object.assign(FULL,{"احجزه للأوردرات الأول، عشان طلب الشراء يطلع على قد الناقص بس.":"Reserve it for the orders first, so the purchase request covers only the shortage.","المتأخر والواقف والخامات والمفتوح محسوبين لحد آخر اليوم ده من الحركات المتسجلة. الخامات والمخزن بالرصيد الحالي. مفيش حاجة بتتسجل من التقرير.":"Late, stalled and open figures are worked out up to the end of that day from the recorded movements. Materials and store use the current balance. The report saves nothing.",
-  "القاعدة: «استلام» = خامة جاية من المورد للأوردر على طول ومش بتدخل المخزن. «حجز» = بتتخصم من رصيد المخزن وتتحسب متوفرة للأوردر. «صرف» = بتطلع للإنتاج: بيتصرف الأول من المحجوز للأوردر (من غير ما يتخصم من المخزن تاني) وبعدين من رصيد المخزن الحر على قد الناقص بس. كده مفيش كمية بتتحسب مرتين.":"Rule: \"Receive\" = material from the supplier straight to the order; it does not enter the store. \"Reserve\" = taken off the store balance and counted as available to the order. \"Issue\" = handed to production: first from the order's reservation (not deducted from the store again), then from the free store balance, up to the shortage only. So no quantity is counted twice.",
+  "القاعدة: «استلام» = خامة جاية من المورد للأوردر على طول ومش بتدخل المخزن. «حجز» = بتتخصم من رصيد المخزن وتتحسب متوفرة للأوردر. «صرف» = بتطلع للإنتاج: بيتصرف الأول من المحجوز للأوردر (من غير ما يتخصم من المخزن تاني)، وبعدين من المستلم على الأوردر على طول (من غير أي حركة مخزن)، وبعدين من رصيد المخزن الحر على قد الناقص بس. كده مفيش كمية بتتحسب مرتين.":"Rule: \"Receive\" = material from the supplier straight to the order; it does not enter the store. \"Reserve\" = taken off the store balance and counted as available to the order. \"Issue\" = handed to production: first from the order's reservation (not deducted from the store again), then from material received straight to the order (no store movement), then from the free store balance, up to the shortage only. So no quantity is counted twice.",
   "لكل كود: الناقص في كل الأوردرات المفتوحة (المطلوب − المتوفر للأوردر) قصاد الرصيد الحر في المخزن. محتاج شراء = الناقص − المخزن.":"For each code: the shortage across all open orders (required − available to the order) against the free store balance. To buy = shortage − store.",
   "الصرف من المخزن بيحتاج خامة متسجلة على الأوردر بكود الخامة.":"Issuing from the store needs a material recorded on the order with its code.",
   "اكتب سبب الفرق. تصحيح الرصيد لازم يبقى ليه سبب (عدّ، تالف، غلط في التسجيل...).":"Enter the reason for the difference. A balance fix must have a reason (count, damaged, entry mistake...).",
