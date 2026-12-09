@@ -2770,6 +2770,7 @@ function sha(t){
 }
 function vFiles(){
   var pd=pinDoc(),canSet=!!as||!usingDb;
+  if((!pd||!pd.hash)&&pinLoading())return [empty('الملفات',PIN_WAIT)];
   if(!pd||!pd.hash){
     if(!canSet)return [empty('الملفات','الرقم السري لسه ما اتحددش. صاحب الصفحة هيحدده.')];
     var a=inp('pn1','password','',{inputmode:'numeric','aria-label':'اعمل رقم سري'}),b=inp('pn2','password','',{inputmode:'numeric','aria-label':'أكّد الرقم السري'}),er=h('div',{class:'err',role:'alert'});
@@ -3030,8 +3031,13 @@ function pinSetForm(title,intro,after){
     h('div',{class:'actions'},h('button',{class:'btn primary',type:'button',onclick:go},'احفظ الرقم'),h('button',{class:'btn',type:'button',onclick:function(){sc.remove()}},'إلغاء'))));
   setTimeout(function(){a.focus()},30);
 }
+/* shared mode: which collections arrived at least once; "no PIN yet" is only true once settings arrived (never overwrite a PIN that is still loading) */
+var LOADED={};
+function pinLoading(){return usingDb&&!LOADED.settings}
+var PIN_WAIT='استنى لحد ما البيانات تحمل، وبعدين جرّب تاني.';
 function askPin(why,ok){
   var pd=pinDoc();
+  if((!pd||!pd.hash)&&pinLoading()){alertBox(PIN_WAIT);return}
   if(!pd||!pd.hash){pinSetForm('🔑 '+why,'العملية دي محتاجة الرقم السري للمدير، ولسه مفيش رقم. اعمل رقم سري (4 أرقام أو أكتر) وخليه مع المدير بس. هو نفس رقم صفحة الملفات.',ok);return}
   var pi=inp('apin','password','',{inputmode:'numeric','aria-label':'اكتب الرقم السري'}),err=h('div',{class:'msg',role:'alert'}),sc;
   function chk(){sha(pi.value).then(function(hs){if(hs===pd.hash){sc.remove();ok()}else{err.textContent='الرقم السري غلط.';pi.value='';pi.focus()}})}
@@ -3364,7 +3370,7 @@ function boot(d,dwn){
   if(db){
     usingDb=true;
     COLS.forEach(function(c){
-      db.collection(c).onSnapshot(function(snap){D[c]=snap.docs.map(function(s){return Object.assign({id:s.id},s.data())});sched()},
+      db.collection(c).onSnapshot(function(snap){D[c]=snap.docs.map(function(s){return Object.assign({id:s.id},s.data())});LOADED[c]=1;sched()},
         function(){notice('فقد الاتصال بالتخزين. حدّث الصفحة.')});
     });
   }else{lsLoad();try{if(navigator.storage&&navigator.storage.persist)navigator.storage.persist()}catch(e){}
@@ -3740,6 +3746,7 @@ var PAT=[
   [/سجّل رجوع الجلفنة الأول من تابة «إرسال للجلفنة \(DN\)» عشان القطع تتحسب جاهزة/g,function(){return 'record the return from galvanizing first on the «Send to galvanizing (DN)» tab so the pieces count as ready'}],
   [/ — السيستم بيقول في المخزن ([\d.,]+)/g,function(m,a){return ' — the system says in store '+a}]
 ];
+Object.assign(FULL,{"استنى لحد ما البيانات تحمل، وبعدين جرّب تاني.":"Wait until the data has loaded, then try again."});
 /* ===== end review fixes English ===== */
 var LET=/[ء-ي]/,AR=/[؀-ۿ]/;
 var keys=Object.keys(DICT).sort(function(a,b){return b.length-a.length});
