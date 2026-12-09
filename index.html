@@ -979,6 +979,7 @@ function matRow(m,st){
     h('td',null,h('div',{class:'bar'},
       (ms.sh&&isOpenMat(m)&&stockFree(m.code,matDiv(m))>0)?h('button',{class:'btn small primary',type:'button',onclick:function(){openAlloc(m.code,matDiv(m))}},'من المخزن'):null,
       ms.sh?h('button',{class:'btn small',type:'button',onclick:function(){openReceive(m)}},'استلام'):null,
+      issueBtnM(m),
       ms.sh?h('button',{class:'btn small',type:'button',onclick:function(){openRequest(m)}},m.reqDate?'تعديل الطلب':'سجّل الطلب'):null,
       h('button',{class:'btn small',type:'button',onclick:function(){openMat(m)}},'تعديل'),
       delBtn('مسح',function(){removeMat(m)}))));
@@ -1133,6 +1134,7 @@ function vStore(){
     h('input',{class:'in grow',id:'sq',type:'search',placeholder:'دور بالكود أو اسم الخامة',value:S.sq||'','aria-label':'بحث',oninput:function(e){S.sq=e.target.value;render('sq')}}),
     h('button',{class:'btn primary',type:'button',onclick:function(){openStockNew()}},'+ خامة للمخزن'));
   var info=h('div',{class:'small-t',style:'margin:6px 0 10px'},'"في المخزن" = الكمية الحرة اللي لسه محدش حجزها. الحجز يدوي حسب الأولوية: اضغط "حجز لأوردر" واكتب كام لكل أوردر. اللي بيتحجز بيتخصم من المخزن ويتضاف للمتوفر في شيت الخامات.');
+  info=[info,issueTools()];/* stock issue + shortages */
   var tiles=h('div',{class:'tiles',style:'margin-bottom:10px'},
       tile('خامات في '+whName,String(all.length),null,'info'),
       tile('ممكن تحجز منها دلوقتي',String(nAlloc),'المخزن فيه منها وفي أوردرات ناقصاها','ok'),
@@ -1149,6 +1151,7 @@ function vStore(){
       storePill(r),
       h('div',{class:'bar'},
         (r.lines.length&&(r.free>0||r.lines.some(function(m){return n(m.fromStock)>0})))?h('button',{class:'btn small primary',type:'button',onclick:function(){openAlloc(r.code,r.div)}},'حجز لأوردر'):null,
+        issueBtnS(r),
         h('button',{class:'btn small',type:'button',title:'لما توصل كمية جديدة للمخزن (من المورد مثلًا)',onclick:function(){openStockIn(r)}},'➕ زوّد كمية'),
         h('button',{class:'btn small',type:'button',title:'لو عدّيت الخامة ولقيت الرقم مختلف عن السيستم',onclick:function(){openStockCount(r)}},'✎ صحّح الرصيد'),
         r.s?h('button',{class:'btn small',type:'button',title:'كل اللي دخل وخرج من الخامة دي',onclick:function(){openStockLog(r.code,r.div)}},'📋 السجل'):null,
@@ -1278,6 +1281,128 @@ function openAlloc(code,div,hint){
   setTimeout(function(){if(ins[0])ins[0].i.focus()},40);
 }
 
+/* ===== stock issue to orders (صرف خامة لأوردر) + shortages vs stock =====
+   Rule (one quantity is never counted twice):
+   - "استلام" on an order line = material from the supplier straight to that order: mat.received += q. The store does not change.
+   - "حجز" (openAlloc) = moved out of the free store qty into the order line: stock.qty -= q, mat.received += q, mat.fromStock += q.
+   - "صرف" = handed to production: mat.used += q. It is taken first from what is reserved for that line (mat.fromStock -= part, the store is
+     not reduced again), then from the free store qty (stock.qty -= rest, mat.received += rest). The rest may not pass the line's shortage,
+     so issuing never makes received exceed required, and material received straight to the order is never taken from the store.
+   Every issue writes a stock move {t:'issue',orderId,matId,res} through moveStock (qty and move together, like every other stock change). */
+MVL.issue='صرف لأوردر';
+var ISSUE_RULE='القاعدة: «استلام» = خامة جاية من المورد للأوردر على طول ومش بتدخل المخزن. «حجز» = بتتخصم من رصيد المخزن وتتحسب متوفرة للأوردر. «صرف» = بتطلع للإنتاج: بيتصرف الأول من المحجوز للأوردر (من غير ما يتخصم من المخزن تاني) وبعدين من رصيد المخزن الحر على قد الناقص بس. كده مفيش كمية بتتحسب مرتين.';
+function issueInfo(m){
+  var ms=matState(m),div=matDiv(m),res=Math.max(0,n(m.fromStock)),free=sk(m.code)?Math.max(0,stockFree(m.code,div)):0,used=Math.max(0,n(m.used));
+  var left=Math.max(0,r3(ms.req-used)),max=r3(Math.max(0,Math.min(left,res+Math.min(free,ms.sh))));
+  return {req:ms.req,rec:ms.rec,sh:ms.sh,used:used,left:left,res:res,free:free,max:max,div:div};
+}
+/* does the writes; returns '' or an Arabic error */
+function issueStock(m,q,date,note){
+  q=r3(n(q));
+  if(!sk(m.code))return 'الخامة دي مالهاش كود، فمش مربوطة بالمخزن. اكتب الكود في الخامة الأول.';
+  if(!isOpenMat(m))return 'الأوردر ده مقفول أو مش موجود.';
+  if(!(q>0))return 'اكتب الكمية اللي هتتصرف.';
+  var I=issueInfo(m);
+  if(q>I.max+1e-9)return 'أقصى صرف دلوقتي '+fq(I.max)+' '+(m.unit||'')+' (المحجوز للأوردر '+fq(I.res)+' + المتاح من المخزن على قد الناقص '+fq(Math.min(I.free,I.sh))+'، والباقي يتصرف '+fq(I.left)+').';
+  var fr=r3(Math.min(q,I.res)),ff=r3(q-fr),o=orderOf(m.orderId);date=date||today();note=String(note||'').trim();
+  var r=Object.assign({},m);r.used=r3(I.used+q);r.fromStock=r3(I.res-fr);
+  if(ff>0){r.received=r3(n(m.received)+ff);r.receipts=(m.receipts||[]).concat([{date:date,qty:ff,src:'issue'}])}
+  r.issues=(m.issues||[]).concat([{date:date,qty:q,res:fr,free:ff,note:note,at:new Date().toISOString()}]);
+  moveStock(m.code,I.div,m.name,m.unit,-ff,{t:'issue',date:date,orderId:m.orderId,orderNo:o?o.no:'',matId:m.id,res:fr,note:note});
+  persist('mats',r);
+  return '';
+}
+function issueMats(orderId,code,div){return D.mats.filter(function(m){return m.orderId===orderId&&sk(m.code)&&(!code||(sk(m.code)===sk(code)&&matDiv(m)===(div||'steel')))})}
+function canIssue(m){return !!sk(m.code)&&isOpenMat(m)&&issueInfo(m).max>0}
+/* pre: {orderId, matId, code, div} */
+function openIssue(pre){
+  pre=pre||{};
+  var err=h('div',{class:'msg',role:'alert'}),info=h('div'),box=h('div');
+  var orders=openList().filter(function(x){return issueMats(x.o.id,pre.code,pre.div).length&&(S.dv==='all'||pre.orderId===x.o.id||divOf(x.o)===S.dv)}).sort(function(a,b){return byNo(a.o,b.o)});
+  if(pre.orderId&&!orders.some(function(x){return x.o.id===pre.orderId})){var px=V.by[pre.orderId];if(px&&!px.closed)orders.unshift(px)}
+  if(!orders.length){openModal('صرف خامة لأوردر',h('div',null,empty('مفيش أوردر مفتوح ليه خامة بكود','الصرف من المخزن بيحتاج خامة متسجلة على الأوردر بكود الخامة.'),h('div',{class:'actions'},h('button',{class:'btn',type:'button',onclick:closeModal},'إغلاق'))));return}
+  var os=sel('is-o',orders.map(function(x){return [x.o.id,x.o.no+' · '+(pj(x.o)||'')]}),pre.orderId&&orders.some(function(x){return x.o.id===pre.orderId})?pre.orderId:orders[0].o.id);
+  var ms=h('select',{id:'is-m'}),q=inp('is-q','number','',{min:'0',step:'any'}),d=inp('is-d','date',today()),nt=inp('is-n','text','',{placeholder:'استلمها مين / ملاحظة (اختياري)'});
+  function cur(){return D.mats.filter(function(m){return m.id===ms.value})[0]||null}
+  function fillM(keep){
+    var ls=issueMats(os.value,pre.code,pre.div);ms.textContent='';
+    ls.forEach(function(m){var I=issueInfo(m);ms.appendChild(h('option',{value:m.id},sk(m.code)+' · '+(m.name||'')+(m.itemId?' ('+matItem(m)+')':'')+' — يتصرف لحد '+fq(I.max)))});
+    var pick=ls.filter(function(m){return m.id===keep})[0]||ls.filter(canIssue)[0]||ls[0];if(pick)ms.value=pick.id;
+    drawTbl(ls);upd(true);
+  }
+  function drawTbl(ls){
+    box.textContent='';
+    box.appendChild(tbl(['كود الخامة','الخامة','المطلوب','المتوفر','المصروف','الباقي يتصرف','محجوز للأوردر','في المخزن','أقصى صرف'],ls.map(function(m){var I=issueInfo(m);
+      return row([h('b',{class:'num'},sk(m.code)),h('div',null,m.name||'',m.itemId?h('div',{class:'small-t'},matItem(m)):null),fq(I.req),fq(I.rec),fq(I.used),I.left?h('b',{class:'num'},fq(I.left)):'✓',fq(I.res),fq(I.free),I.max?h('b',{class:'num',style:'color:var(--ok)'},fq(I.max)):'0'],m.id===ms.value?'touched':'',function(){ms.value=m.id;drawTbl(ls);upd(true)})}),760));
+  }
+  function upd(reset){
+    var m=cur();err.textContent='';info.textContent='';if(!m)return;var I=issueInfo(m);
+    if(reset)q.value=I.max?String(I.max):'';
+    var v=r3(n(q.value)),fr=Math.min(v,I.res),ff=Math.max(0,r3(v-fr));
+    info.appendChild(h('div',{class:'small-t'},(sk(m.code)+' · '+(m.name||''))+' — المطلوب '+fq(I.req)+' · المصروف '+fq(I.used)+' · الباقي يتصرف '+fq(I.left)+' '+(m.unit||'')));
+    if(v>0)info.appendChild(h('div',{class:'small-t'},'هيتصرف '+fq(v)+': '+fq(fr)+' من المحجوز للأوردر + '+fq(ff)+' من رصيد '+(I.div==='bracket'?'مخزن BRACKET':'مخزن الحديد')+' (يفضل فيه '+fq(r3(I.free-ff))+').'));
+    if(!I.max)info.appendChild(h('div',{class:'small-t',style:'color:var(--late)'},I.left<=0?'الخامة دي اتصرفت كلها.':(I.sh<=0&&I.res<=0?'الخامة دي متوفرة للأوردر من استلام مباشر، مش من المخزن، فمفيش صرف من المخزن.':'المخزن مفيهوش رصيد من الكود ده.')));
+  }
+  os.addEventListener('change',function(){fillM()});ms.addEventListener('change',function(){drawTbl(issueMats(os.value,pre.code,pre.div));upd(true)});q.addEventListener('input',function(){upd(false)});
+  openModal('صرف خامة لأوردر',h('div',null,
+    h('div',{class:'grid'},fld('الأوردر',os),fld('الخامة (الكود)',ms),fld('الكمية اللي هتتصرف',q),fld('تاريخ الصرف',d),fld('ملاحظة',nt,true)),
+    info,err,
+    h('div',{class:'small-t',style:'margin:10px 0 4px'},'خامات الأوردر (اضغط على سطر لاختياره):'),box,
+    h('div',{class:'small-t',style:'margin-top:8px'},ISSUE_RULE),
+    h('div',{class:'actions'},h('button',{class:'btn primary',type:'button',onclick:function(){
+      var m=cur();if(!m){err.textContent='اختار الخامة.';return}
+      var e=issueStock(m,q.value,d.value||today(),nt.value);if(e){err.textContent=e;return}closeModal();
+    }},'حفظ الصرف'),h('button',{class:'btn',type:'button',onclick:closeModal},'إغلاق'))),true);
+  fillM(pre.matId);
+  setTimeout(function(){q.focus();q.select()},30);
+}
+/* per order: required / issued / remaining (order detail) */
+function issueBox(id){
+  var ls=issueMats(id);if(!ls.length)return null;var x=V.by[id];
+  return h('div',{style:'margin-top:6px'},
+    tbl(['كود الخامة','الخامة','المطلوب','المصروف','الباقي يتصرف'],ls.map(function(m){var I=issueInfo(m);return row([h('b',{class:'num'},sk(m.code)),m.name||'',fq(I.req),fq(I.used),I.left?h('b',{class:'num'},fq(I.left)):'✓'])}),520),
+    (x&&!x.closed)?h('div',{class:'bar',style:'margin-top:6px'},h('button',{class:'btn small primary',type:'button',onclick:function(){openIssue({orderId:id})}},'📤 صرف من المخزن')):null);
+}
+function issueBtnM(m){return canIssue(m)?h('button',{class:'btn small',type:'button',onclick:function(){openIssue({orderId:m.orderId,matId:m.id})}},'صرف'):null}
+function issueBtnS(r){return r.lines.some(canIssue)?h('button',{class:'btn small',type:'button',title:'تطلع الخامة للإنتاج على أوردر',onclick:function(){openIssue({code:r.code,div:r.div})}},'📤 صرف لأوردر'):null}
+/* shortages across open orders by code: what the orders still lack vs free stock */
+function shortRows(){
+  return storeRows().filter(function(r){return r.sh>0&&(S.dv==='all'||r.div===S.dv)}).map(function(r){return {r:r,need:r3(r.sh),stock:r3(r.free),buy:r3(Math.max(0,r.sh-r.free))}})
+    .sort(function(a,b){return (b.buy>0)-(a.buy>0)||(a.r.div===b.r.div?0:(a.r.div==='bracket'?1:-1))||a.r.code.localeCompare(b.r.code,undefined,{numeric:true})});
+}
+function shortText(rows){
+  var L=['نواقص الخامات مقابل المخزن — METAPLEX STEEL — '+fd(today()),''];
+  rows.filter(function(z){return z.buy>0}).forEach(function(z){L.push('• '+z.r.code+' '+(z.r.name||'')+': محتاج شراء '+fq(z.buy)+' '+(z.r.unit||'')+' (الأوردرات ناقصها '+fq(z.need)+' · المخزن '+fq(z.stock)+')')});
+  return L.join('\n');
+}
+/* the existing purchase flow: a short line becomes "requested" when it gets reqDate */
+function requestShortages(rows){
+  var c=0,t=today();rows.forEach(function(z){if(!(z.buy>0))return;z.r.lines.forEach(function(m){if(matState(m).sh>0&&!m.reqDate){var r=Object.assign({},m);r.reqDate=t;persist('mats',r);c++}})});return c;
+}
+function openShortages(){
+  var rows=shortRows(),msg=h('span',{class:'small-t'}),buy=rows.filter(function(z){return z.buy>0}),part=rows.filter(function(z){return z.stock>0});
+  var unreq=0;buy.forEach(function(z){z.r.lines.forEach(function(m){if(matState(m).sh>0&&!m.reqDate)unreq++})});
+  var t=rows.length?tbl(['كود الخامة','الخامة','الوحدة','الأوردرات ناقصها','في المخزن','محتاج شراء',''],rows.map(function(z){var r=z.r;
+    return row([h('div',null,h('b',{class:'num'},r.code),h('div',null,dvTag(r.div))),h('div',null,h('div',{class:'cust'},r.name||'—'),shortWhere(r)),r.unit||'—',h('b',{class:'num'},fq(z.need)),h('span',{class:'num',style:z.stock>0?'color:var(--ok)':''},fq(z.stock)),
+      z.buy>0?h('b',{class:'num',style:'color:var(--late)'},fq(z.buy)):h('span',{class:'num',style:'color:var(--ok)'},'المخزن يكفي'),
+      h('div',{class:'bar'},z.stock>0?h('button',{class:'btn small primary',type:'button',onclick:function(){closeModal();openAlloc(r.code,r.div)}},'حجز لأوردر'):null)])}),900):empty('مفيش نواقص في الأوردرات المفتوحة','كل الخامات المطلوبة متوفرة للأوردرات.');
+  openModal('النواقص مقابل المخزن',h('div',null,
+    h('div',{class:'small-t'},'لكل كود: الناقص في كل الأوردرات المفتوحة (المطلوب − المتوفر للأوردر) قصاد الرصيد الحر في المخزن. محتاج شراء = الناقص − المخزن.'),
+    part.length?h('div',{class:'small-t',style:'color:var(--late);margin-top:4px'},h('span',null,'كودات ليها رصيد في المخزن:'),' '+part.length+'. ',h('span',null,'احجزه للأوردرات الأول، عشان طلب الشراء يطلع على قد الناقص بس.')):null,
+    h('div',{style:'margin-top:8px'},t),
+    h('div',{class:'actions'},msg,
+      buy.length?h('button',{class:'btn',type:'button',onclick:function(){copyText(shortText(rows),msg)}},'نسخ كنص'):null,
+      unreq?confirmBtn('📝 سجّل طلب شراء للناقص ('+unreq+' سطر)',function(){requestShortages(rows);closeModal();S.pf='all';go('purchase');notice('اتسجّل طلب الشراء بتاريخ النهارده. اطبعه من «طلب شراء PDF».')},'btn primary'):(buy.length?h('span',{class:'small-t'},'كل الناقص متسجّل له طلب.'):null),
+      h('button',{class:'btn',type:'button',onclick:closeModal},'إغلاق'))),true);
+}
+function issueTools(){
+  return h('div',null,
+    h('div',{class:'bar',style:'margin:0 0 6px'},
+      h('button',{class:'btn',type:'button',onclick:function(){openIssue({})}},'📤 صرف خامة لأوردر'),
+      h('button',{class:'btn',type:'button',onclick:openShortages},'📋 النواقص وطلب الشراء')),
+    h('div',{class:'small-t',style:'margin:0 0 10px'},ISSUE_RULE));
+}
+/* ===== end stock issue ===== */
 
 function nextDn(){
   var last=D.galv.slice().sort(function(a,b){return (a.createdAt||'').localeCompare(b.createdAt||'')}).filter(function(r){return r.dn&&/\d/.test(r.dn)}).pop();
@@ -2276,6 +2401,7 @@ function openDetail(id){
     h('h3',null,'الخامات'),
     mats.length?h('div',{class:'tablebox'},h('table',{style:'min-width:520px'},h('tbody',null,mats.map(function(m){var sh=Math.max(0,n(m.required)-n(m.received));
       return h('tr',null,[(m.code?m.code+' · ':'')+m.name+(m.itemId?' ('+itemName(id,m.itemId)+')':''),fq(m.required)+' '+(m.unit||'')+' مطلوب',fq(m.received)+' مستلم',sh?flag('ناقص '+fq(sh)+(m.expected?' · يوصل '+fd(m.expected):''),'soon'):flag('كامل','ok')].map(function(v){return h('td',null,v)}))})))):h('div',{class:'small-t'},'مفيش خامات متسجلة للأوردر ده.'),
+    issueBox(id),
     h('h3',null,'ملفات الأوردر'),
     filesSection(id),
     h('h3',null,'سجل الحركة'),
