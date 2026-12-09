@@ -1992,7 +1992,7 @@ function dailyData(at,days){
   });
   var T={orders:open.length,qty:0,prod:0,deliv:0,rem:0,ready:0,out:0,hold:0};
   open.forEach(function(x){T.qty+=x.t.qty;T.prod+=x.t.prod;T.deliv+=x.t.deliv;T.rem+=drRem(x);T.ready+=x.t.ready;T.out+=x.t.out;if(x.st==='hold')T.hold++});
-  T.pProd=drSum(R.prod);T.pGalv=drSum(R.galv);T.pDeliv=drSum(R.deliv);T.pRet=drSum(R.ret);
+  T.pProd=drSum(R.prod);T.pGalv=drSum(R.galv);T.pDeliv=drSum(R.deliv);R.pRet=drSum(R.ret);/* kept beside the totals so the totals keep their shape */
   R.tot=T;return R;
 }
 function drTitle(R){return R.days>1?drL('📊 تقرير الأسبوع للإدارة','📊 Weekly management report'):drL('📊 تقرير اليوم للإدارة','📊 Daily management report')}
@@ -2010,7 +2010,7 @@ function dailyText(R){
   var day=R.days===1;
   moves('🏭',day?'اتنتج النهارده':'اتنتج في الأسبوع',day?'Produced today':'Produced this week',R.prod,T.pProd);
   moves('🔥',day?'اتبعت للجلفنة النهارده':'اتبعت للجلفنة في الأسبوع',day?'Sent to galvanizing today':'Sent to galvanizing this week',R.galv,T.pGalv);
-  moves('↩',day?'رجع من الجلفنة النهارده':'رجع من الجلفنة في الأسبوع',day?'Back from galvanizing today':'Back from galvanizing this week',R.ret,T.pRet);
+  moves('↩',day?'رجع من الجلفنة النهارده':'رجع من الجلفنة في الأسبوع',day?'Back from galvanizing today':'Back from galvanizing this week',R.ret,R.pRet);
   moves('🚚',day?'اتسلّم النهارده':'اتسلّم في الأسبوع',day?'Delivered today':'Delivered this week',R.deliv,T.pDeliv);
   L.push('');L.push('⏰ '+drL('متأخر','Late')+' ('+R.late.length+')');
   list(R.late,function(z){return z.o.no+drPj(z.o)+' — '+drL('متأخر ','late ')+drDays(z.late)+' · '+drL('باقي ','remaining ')+fq(z.rem)+pcs});
