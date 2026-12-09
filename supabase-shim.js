@@ -94,14 +94,15 @@
   /* Supabase answers at most 1000 rows per request, so every read goes page by page (ordered by id) until a short page. */
   var PAGE = 1000;
   function fetchAll(col, since) {
-    var out = [];
+    var out = [], seen = {};
     function page(from) {
       var q = sb.from("docs").select("id,data").eq("col", col);
       if (since) q = q.gte("data->>at", since);
       return q.order("id").range(from, from + PAGE - 1).then(function (r) {
         if (r.error) throw r.error;
         var rows = r.data || [];
-        out = out.concat(rows);
+        /* a row that moved between pages while paging is kept once */
+        rows.forEach(function (row) { if (!seen[row.id]) { seen[row.id] = 1; out.push(row); } });
         return rows.length < PAGE ? out : page(from + PAGE);
       });
     }
