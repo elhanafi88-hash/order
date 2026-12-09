@@ -2974,16 +2974,24 @@ function quickReturn(plan,after){
   if(shut.length===plan.length){lockStop(shut[0].r.orderId);return}
   plan=plan.filter(function(p){return !isLocked(orderOf(p.r.orderId))});
   var date=today(),by=curUser(),done=[],tot=0,pend=plan.length;
-  plan.forEach(function(p){
-    var cur=D.galv.filter(function(x){return x.id===p.r.id})[0]||p.r,x={id:newId(),date:date,lines:p.lines,by:by,quick:true},nr=Object.assign({},cur);
-    nr.returns=(cur.returns||[]).concat([x]);
-    onSaved(persist('galv',nr),function(ok){
+  function fin(){if(--pend>0)return;
+    if(done.length){galvToast('اتسجّل رجوع '+fq(tot)+' قطعة من الجلفنة'+(shut.length?' (اتساب '+shut.length+' إذن لأوردرات مقفولة)':''),function(){undoReturn(done,after)});if(after)after(tot)}
+    else galvToast('مفيش قطع عند الجلفنة على الإذن ده دلوقتي، الرجوع متسجّل قبل كده.')}
+  /* always work from the latest copy of the DN and cap each line at what is still out on it, so an old button / a double tap can never return more than was sent;
+     in shared mode the write is checked against the copy it started from and re-applied on the newest copy if another device changed the DN meanwhile */
+  function one(p,tries){
+    var cur=D.galv.filter(function(x){return x.id===p.r.id})[0];if(!cur){fin();return}
+    var out=galvOut(cur),ls=p.lines.map(function(l){return {itemId:l.itemId,qty:r3(Math.min(n(l.qty),n(out[l.itemId])))}}).filter(function(l){return l.qty>0});
+    if(!ls.length){fin();return}
+    var x={id:newId(),date:date,lines:ls,by:by,quick:true},nr=Object.assign({},cur);nr.returns=(cur.returns||[]).concat([x]);
+    onSaved(persist('galv',nr,{expect:cur.updatedAt||'',retry:(tries||0)<3?function(){one(p,(tries||0)+1)}:null}),function(ok){
+      if(ok===null)return; /* handed to a retry on the newest copy */
       if(ok){if(usingDb)localPut('galv',nr);
-        logAct('ret.add',p.r.orderId,'رجوع من الجلفنة'+(p.r.dn?' (DN '+p.r.dn+')':'')+': '+recLines(p.r.orderId,p.lines),['التاريخ: '+fd(date),'تسجيل سريع (من غير ورق)']);
-        done.push({id:p.r.id,rid:x.id,r:p.r,lines:p.lines});tot=r3(tot+sumLines(p.lines))}
-      if(--pend===0&&done.length){galvToast('اتسجّل رجوع '+fq(tot)+' قطعة من الجلفنة'+(shut.length?' (اتساب '+shut.length+' إذن لأوردرات مقفولة)':''),function(){undoReturn(done,after)});if(after)after(tot)}
-    });
-  });
+        logAct('ret.add',p.r.orderId,'رجوع من الجلفنة'+(p.r.dn?' (DN '+p.r.dn+')':'')+': '+recLines(p.r.orderId,ls),['التاريخ: '+fd(date),'تسجيل سريع (من غير ورق)']);
+        done.push({id:p.r.id,rid:x.id,r:p.r,lines:ls});tot=r3(tot+sumLines(ls))}
+      fin()});
+  }
+  plan.forEach(function(p){one(p,0)});
 }
 /* pieces already delivered must stay counted as returned: refuse an undo that would leave delivered > returned for a drawing */
 function undoBlocked(done){var bad=[];
@@ -2995,10 +3003,12 @@ function undoBlocked(done){var bad=[];
 function undoReturn(done,after){
   var bad=undoBlocked(done);
   if(bad.length){var o=orderOf(bad[0]);alertBox('مقدرش أتراجع: القطع دي اتسلّمت خلاص بعد ما اتسجّل رجوعها'+(o?' (أوردر '+o.no+')':'')+'. لو الرجوع كان غلط، امسح التسليم الأول.');return}
-  done.forEach(function(d){var cur=D.galv.filter(function(x){return x.id===d.id})[0];if(!cur||lockStop(cur.orderId))return;
+  function one(d,tries){var cur=D.galv.filter(function(x){return x.id===d.id})[0];if(!cur||lockStop(cur.orderId))return;
+    if(!(cur.returns||[]).some(function(y){return y.id===d.rid}))return; /* already removed */
     var nr=Object.assign({},cur);nr.returns=(cur.returns||[]).filter(function(y){return y.id!==d.rid});
-    onSaved(persist('galv',nr),function(ok){if(!ok)return;if(usingDb)localPut('galv',nr);
-      logAct('ret.del',d.r.orderId,'تراجع عن رجوع من الجلفنة'+(d.r.dn?' (DN '+d.r.dn+')':'')+': '+recLines(d.r.orderId,d.lines),['اتلغى بزرار «تراجع» بعد التسجيل على طول']);if(after)after(0)})});
+    onSaved(persist('galv',nr,{expect:cur.updatedAt||'',retry:(tries||0)<3?function(){one(d,(tries||0)+1)}:null}),function(ok){if(!ok)return;if(usingDb)localPut('galv',nr);
+      logAct('ret.del',d.r.orderId,'تراجع عن رجوع من الجلفنة'+(d.r.dn?' (DN '+d.r.dn+')':'')+': '+recLines(d.r.orderId,d.lines),['اتلغى بزرار «تراجع» بعد التسجيل على طول']);if(after)after(0)})}
+  done.forEach(function(d){one(d,0)});
 }
 function galvToast(msg,undo){
   var old=$('gtoast');if(old)old.remove();var t,el;
@@ -3141,7 +3151,7 @@ function pinSetForm(title,intro,after){
 }
 /* shared mode: which collections arrived at least once; "no PIN yet" is only true once settings arrived (never overwrite a PIN that is still loading) */
 var LOADED={};
-function pinLoading(){return usingDb&&!LOADED.settings}
+function pinLoading(){return usingDb&&(!LOADED.settings||!(window.MX_SHARED||{}).signedIn)} /* shared mode: an empty settings list before sign-in is not 'no PIN' */
 var PIN_WAIT='استنى لحد ما البيانات تحمل، وبعدين جرّب تاني.';
 function askPin(why,ok){
   var pd=pinDoc();
@@ -3496,7 +3506,7 @@ window.MX_APP={saveDoc:function(orderId,blob,name,kind,note){
 }};
 /* ===== INFRA: data safety (optimistic save check) ===== */
 /* orders and stock carry updatedAt; a save that started from an older copy is refused instead of overwriting someone else's work */
-var STAMP={orders:1,stock:1};
+var STAMP={orders:1,stock:1,galv:1}; /* galv: one-tap returns check the DN copy they started from */
 /* restore in local mode: save to the browser and redraw once at the end instead of once per record */
 var BULK=false;
 function endBulk(){if(BULK){BULK=false;lsSave();render()}}
@@ -3858,7 +3868,7 @@ Object.assign(FULL,{"استنى لحد ما البيانات تحمل، وبعد
 PAT.push([/: التسليم ([\d.,]+) أكتر من الجاهز ([\d.,]+)/g,function(m,a,b){return ': delivery '+a+' is more than ready '+b}],[/ \(تقدر تكتب الإنتاج في نفس السطر\)/g,function(){return ' (you can enter the production on the same row)'}]);
 /* GALV QUICK RETURN labels */
 Object.assign(FULL,{"اتسجّل رجوع":"Recorded return of","إذن لأوردرات مقفولة)":"DN(s) of closed orders)","الكمية مينفعش تكون بالسالب.":"The quantity cannot be negative."});
-Object.assign(FULL,{"✓ رجع من الجلفنة": "✓ Back from galvanizing", "رجع جزء": "Part came back", "مقدرش أتراجع: القطع دي اتسلّمت خلاص بعد ما اتسجّل رجوعها": "Can't undo: these pieces were already delivered after their return was recorded", ". لو الرجوع كان غلط، امسح التسليم الأول.": ". If the return was a mistake, delete the delivery first.", "✓ رجع": "✓ Back", "تراجع": "Undo", "✓ كله رجع (الإذونات المتعلّم عليها)": "✓ All back (ticked DNs)", "أو كل اللي عند:": "or everything at:", "✓ كله رجع من المصنع ده": "✓ All back from this galvanizer", "علّم على الإذونات اللي رجعت الأول.": "Tick the DNs that came back first.", "اكتب اللي رجع فعلًا من كل رسمة. التاريخ النهارده، ومن غير ورق.": "Enter what actually came back for each drawing. Dated today, no paper needed.", "✓ سجّل الرجوع": "✓ Record the return", "✓ سجّل إنه رجع من الجلفنة": "✓ Record that it came back from galvanizing", "✓ اتسجّل رجوع القطع من الجلفنة. اضغط «حفظ» تاني عشان تكمّل التسليم.": "✓ Return from galvanizing recorded. Press «Save» again to finish the delivery.", "🔥 عند الجلفنة دلوقتي:": "🔥 At the galvanizer now:", "كل القطع اللي عند الجلفنة رجعت النهارده": "All pieces at the galvanizer came back today", "كل قطع الرسمة دي اللي عند الجلفنة رجعت النهارده": "All pieces of this drawing at the galvanizer came back today", "رجع من الجلفنة النهارده": "Back from galvanizing today", "رجع من الجلفنة في الأسبوع": "Back from galvanizing this week", "↩ رجع من الجلفنة النهارده": "↩ Back from galvanizing today", "↩ رجع من الجلفنة في الأسبوع": "↩ Back from galvanizing this week", "تسجيل سريع (من غير ورق)": "Quick entry (no paper)", "اتلغى بزرار «تراجع» بعد التسجيل على طول": "Cancelled with «Undo» right after recording"});
+Object.assign(FULL,{"✓ رجع من الجلفنة": "✓ Back from galvanizing", "رجع جزء": "Part came back", "مفيش قطع عند الجلفنة على الإذن ده دلوقتي، الرجوع متسجّل قبل كده.": "No pieces are at the galvanizer on this DN now; the return was already recorded.", "مقدرش أتراجع: القطع دي اتسلّمت خلاص بعد ما اتسجّل رجوعها": "Can't undo: these pieces were already delivered after their return was recorded", ". لو الرجوع كان غلط، امسح التسليم الأول.": ". If the return was a mistake, delete the delivery first.", "✓ رجع": "✓ Back", "تراجع": "Undo", "✓ كله رجع (الإذونات المتعلّم عليها)": "✓ All back (ticked DNs)", "أو كل اللي عند:": "or everything at:", "✓ كله رجع من المصنع ده": "✓ All back from this galvanizer", "علّم على الإذونات اللي رجعت الأول.": "Tick the DNs that came back first.", "اكتب اللي رجع فعلًا من كل رسمة. التاريخ النهارده، ومن غير ورق.": "Enter what actually came back for each drawing. Dated today, no paper needed.", "✓ سجّل الرجوع": "✓ Record the return", "✓ سجّل إنه رجع من الجلفنة": "✓ Record that it came back from galvanizing", "✓ اتسجّل رجوع القطع من الجلفنة. اضغط «حفظ» تاني عشان تكمّل التسليم.": "✓ Return from galvanizing recorded. Press «Save» again to finish the delivery.", "🔥 عند الجلفنة دلوقتي:": "🔥 At the galvanizer now:", "كل القطع اللي عند الجلفنة رجعت النهارده": "All pieces at the galvanizer came back today", "كل قطع الرسمة دي اللي عند الجلفنة رجعت النهارده": "All pieces of this drawing at the galvanizer came back today", "رجع من الجلفنة النهارده": "Back from galvanizing today", "رجع من الجلفنة في الأسبوع": "Back from galvanizing this week", "↩ رجع من الجلفنة النهارده": "↩ Back from galvanizing today", "↩ رجع من الجلفنة في الأسبوع": "↩ Back from galvanizing this week", "تسجيل سريع (من غير ورق)": "Quick entry (no paper)", "اتلغى بزرار «تراجع» بعد التسجيل على طول": "Cancelled with «Undo» right after recording"});
 Object.assign(DICT,{"↩ رجع من الجلفنة النهارده": "↩ Back from galvanizing today", "↩ رجع من الجلفنة في الأسبوع": "↩ Back from galvanizing this week", "رجع من الجلفنة النهارده": "Back from galvanizing today", "رجع من الجلفنة في الأسبوع": "Back from galvanizing this week"});
 PAT.push(
   [/اتسجّل رجوع ([\d.,]+) قطعة من الجلفنة/g,function(m,a){return a+' pcs recorded as back from galvanizing'}],
