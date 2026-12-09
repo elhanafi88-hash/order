@@ -410,7 +410,10 @@ function ordLabel(o){return (o.no||'')+' · '+(pj(o)||'')}
 
 /* ---------- storage ---------- */
 function lsLoad(){try{var j=JSON.parse(localStorage.getItem('mx-steel-v1')||'null')||window.MX_SEED||{};COLS.forEach(function(c){D[c]=j[c]||[]})}catch(e){}}
-function lsSave(){try{localStorage.setItem('mx-steel-v1',JSON.stringify(D))}catch(e){console.error(e);notice('⚠ التعديل ما اتحفظش: مساحة المتصفح خلصت أو التخزين مقفول. خد نسخة احتياطية من زرار 💾 دلوقتي وماتقفلش الصفحة.')}}
+function lsSave(){try{localStorage.setItem('mx-steel-v1',JSON.stringify(D))}catch(e){
+  /* browser storage full: the activity log is the only part that may shrink, so keep its newest 1000 entries and try once more */
+  if(D.log&&D.log.length>1000){D.log=D.log.slice().sort(function(a,b){return String(a.at||'').localeCompare(String(b.at||''))}).slice(-1000);try{localStorage.setItem('mx-steel-v1',JSON.stringify(D));return}catch(e2){}}
+  console.error(e);notice('⚠ التعديل ما اتحفظش: مساحة المتصفح خلصت أو التخزين مقفول. خد نسخة احتياطية من زرار 💾 دلوقتي وماتقفلش الصفحة.')}}
 /* another tab of this browser saved: reload its data, so this tab does not write an old copy over it */
 window.addEventListener('storage',function(e){if(!usingDb&&e.key==='mx-steel-v1'&&e.newValue){lsLoad();sched()}});
 function enq(fn,retry){chain=chain.then(fn).catch(function(e){if(e&&e.code==='conflict'&&retry){setTimeout(retry,0);return}notice(e&&e.code==='conflict'?CONFLICT_MSG:'تعذر الحفظ. جرّب تاني بعد شوية.');console.error(e)});return chain}
@@ -1937,7 +1940,8 @@ function drSnap(at){
     D.prod=keep.prod.filter(upTo);D.qc=keep.qc.filter(upTo);D.deliv=keep.deliv.filter(upTo);
     D.galv=keep.galv.filter(upTo).map(function(r){return Object.assign({},r,{returns:(r.returns||[]).filter(upTo)})});
     var M=agg(),lm=lastMoves();
-    list=D.orders.filter(function(o){return !(o.pdoDate&&o.pdoDate>at)}).map(function(o){var x=calcOrder(o,M);x.lastMove=lm[o.id]||'';x.attn=attnOf(x);return x});
+    /* an order closed after that day was still open on it: use it as it was then */
+    list=D.orders.filter(function(o){return !(o.pdoDate&&o.pdoDate>at)}).map(function(o){if(isLocked(o)&&o.closedAt&&ldate(o.closedAt)>at)o=Object.assign({},o,{status:'active',closedAt:'',closedBy:''});var x=calcOrder(o,M);x.lastMove=lm[o.id]||'';x.attn=attnOf(x);return x});
   }finally{D.prod=keep.prod;D.qc=keep.qc;D.deliv=keep.deliv;D.galv=keep.galv;DR_AT=''}
   return list.sort(function(a,b){return byPri(a.o,b.o)||byNo(a.o,b.o)});
 }
@@ -3057,7 +3061,7 @@ function planTxt(ps){return (ps||[]).map(function(b){return fq(b.qty)+' ('+fd(b.
 function orderDiff(a,b){
   var L=[];a=a||{};b=b||{};
   [['no','رقم الأوردر'],['title','وصف الأوردر'],['site','اسم المشروع'],['owner','المسؤول'],['division','القسم',function(v){return v==='bracket'?'BRACKET':'حديد'}],['pdoDate','تاريخ أمر الإنتاج',fd],['due','ميعاد التسليم',fd],
-   ['startDate','بدء الإنتاج',fd],['prodEnd','نهاية الإنتاج',fd],['galvDays','أيام الجلفنة'],['finDays','أيام التنظيف']].forEach(function(f){var s=was(f[1],a[f[0]],b[f[0]],f[2]);if(s)L.push(s)});
+   ['startDate','بدء الإنتاج',fd],['prodEnd','نهاية الإنتاج',fd],['galvDays','أيام الجلفنة'],['finDays','أيام التنظيف']].forEach(function(f){var s=f[0]==='division'?was(f[1],a.division||'steel',b.division||'steel',f[2]):was(f[1],a[f[0]],b[f[0]],f[2]);if(s)L.push(s)});/* no division field = steel */
   var s1=was('العميل',clientOf(a),clientOf(b));if(s1)L.push(s1);
   s1=was('الحالة',STL[a.status||'active']||a.status,STL[b.status||'active']||b.status);if(s1)L.push(s1+(b.status==='hold'&&b.holdReason?' ('+hrName(b.holdReason)+')':''));
   if(!!a.priority!==!!b.priority)L.push(b.priority?'بقى له أولوية ⭐':'اتشالت الأولوية');
@@ -3166,6 +3170,7 @@ function closeSuggest(){
 
 /* --- destructive actions behind the admin PIN --- */
 function deleteOrder(o,after){
+  if(lockStop(o))return;/* a closed order is reopened first (manager PIN), like every other change to it */
   askPin('مسح أوردر '+o.no,function(){
     var recs=0;['prod','galv','qc','deliv'].forEach(function(c){recs+=D[c].filter(function(r){return r.orderId===o.id}).length});
     var nm=D.mats.filter(function(r){return r.orderId===o.id}).length,nd=D.docs.filter(function(r){return r.orderId===o.id}).length;
@@ -3291,12 +3296,13 @@ function restoreBackup(file,msg){
   return file.text().then(function(t){var j=JSON.parse(t);if(!j||j.app!=='metaplex-steel'||!j.data)throw new Error('bad');return j}).then(function(j){
     var cnt={},files=j.files||{},have={};COLS.forEach(function(c){(D[c]||[]).forEach(function(r){have[c+'/'+r.id]=1})});
     /* safety: skip records with no id, ids repeated inside the file, and an order whose number already exists under another id (plus its records), so a restore can never create a duplicate order */
-    var nos={},skipO={},skipped=0;D.orders.forEach(function(o){var k=normNo(o.no);if(k)nos[k]=o.id});
+    var nos={},skipO={},skipped=0,shut={},nlock=0;D.orders.forEach(function(o){var k=normNo(o.no);if(k)nos[k]=o.id;if(isLocked(o))shut[o.id]=1});
     (j.data.orders||[]).forEach(function(o){if(!o||typeof o.id!=='string'||!o.id||have['orders/'+o.id])return;var k=normNo(o.no);if(k&&nos[k]&&nos[k]!==o.id){skipO[o.id]=1;return}if(k)nos[k]=o.id});
     function take(c,r){
       if(!r||typeof r.id!=='string'||!r.id){skipped++;return false}
       var key=c+'/'+r.id;if(have[key])return false;
       if(skipO[c==='orders'?r.id:r.orderId]){skipped++;return false}
+      if(c!=='orders'&&c!=='log'&&r.orderId&&shut[r.orderId]){nlock++;return false}/* nothing is added to an order that is closed here (the log is history and still comes back) */
       have[key]=1;return true;
     }
     var jobs=Promise.resolve(),added=0,nf=0,nmiss=0;
@@ -3308,8 +3314,8 @@ function restoreBackup(file,msg){
         function(){nmiss++;return persist('docs',d).then(function(){added++})});
     })});
     if(msg)msg.textContent='جاري الاسترجاع...';BULK=!usingDb;
-    var sk=skipped?' اتساب '+skipped+' سجل (رقم أوردر موجود قبل كده تحت سجل تاني، أو سجل من غير رقم).':'';
-    return jobs.then(endBulk,function(e){endBulk();throw e}).then(function(){logAct('backup.restore','','استرجاع من نسخة احتياطية: '+(file.name||'')+' · السجلات اللي رجعت: '+added,Object.keys(cnt).map(function(c){return c+': '+cnt[c]}).concat(nf?['ملفات: '+nf]:[]).concat(nmiss?['ملفات ناقصة: '+nmiss]:[]).concat(skipped?['اتساب: '+skipped]:[]));if(msg)msg.textContent=(added?'✓ اترجع '+added+' سجل'+(cnt.orders?' ('+cnt.orders+' أوردر)':'')+(nf?' و'+nf+' ملف':'')+'. البيانات اللي كانت موجودة فضلت زي ما هي.':'كل اللي في النسخة موجود أصلًا. مفيش حاجة اتغيرت.')+(nmiss?' ⚠ '+nmiss+' ملف مكانش في النسخة أو تعذر حفظه (السجل اترجع من غيره).':'')+sk;render()});
+    var sk=(skipped?' اتساب '+skipped+' سجل (رقم أوردر موجود قبل كده تحت سجل تاني، أو سجل من غير رقم).':'')+(nlock?' 🔒 اتساب '+nlock+' سجل تبع أوردرات مقفولة (افتح الأوردر الأول لو محتاجهم).':'');
+    return jobs.then(endBulk,function(e){endBulk();throw e}).then(function(){logAct('backup.restore','','استرجاع من نسخة احتياطية: '+(file.name||'')+' · السجلات اللي رجعت: '+added,Object.keys(cnt).map(function(c){return c+': '+cnt[c]}).concat(nf?['ملفات: '+nf]:[]).concat(nmiss?['ملفات ناقصة: '+nmiss]:[]).concat(skipped?['اتساب: '+skipped]:[]).concat(nlock?['اتساب (أوردرات مقفولة): '+nlock]:[]));if(msg)msg.textContent=(added?'✓ اترجع '+added+' سجل'+(cnt.orders?' ('+cnt.orders+' أوردر)':'')+(nf?' و'+nf+' ملف':'')+'. البيانات اللي كانت موجودة فضلت زي ما هي.':'كل اللي في النسخة موجود أصلًا. مفيش حاجة اتغيرت.')+(nmiss?' ⚠ '+nmiss+' ملف مكانش في النسخة أو تعذر حفظه (السجل اترجع من غيره).':'')+sk;render()});
   }).catch(function(){if(msg)msg.textContent='الملف ده مش نسخة احتياطية من السيستم ده.'});
 }
 function openBackup(){
