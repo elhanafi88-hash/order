@@ -999,7 +999,7 @@ function matRow(m,st){
       issueBtnM(m),
       ms.sh?h('button',{class:'btn small',type:'button',onclick:function(){openRequest(m)}},m.reqDate?'تعديل الطلب':'سجّل الطلب'):null,
       h('button',{class:'btn small',type:'button',onclick:function(){openMat(m)}},'تعديل'),
-      delBtn('مسح',function(){removeMat(m)}))));
+      delBtn('مسح',function(){if(lockStop(m.orderId))return;askPin('مسح خامة من الأوردر',function(){removeMat(m)})}))));
 }
 function vMaterials(){
   var so=S.mf==='short',body=[];
@@ -2530,9 +2530,10 @@ function filesSection(id){
           h('button',{class:'btn small primary',type:'button',onclick:function(){viewDoc(d,id)}},'عرض'),h('b',null,d.name),d.rev?flag('Rev','soon'):null,d.itemId?h('span',{class:'small-t'},itemName(id,d.itemId)):null,d.note?h('span',{class:'small-t'},d.note):null,docBtn(d),
           h('span',{class:'small-t'},fsize(d.size)+' · '+fd(d.date)),h('span',{class:'sp'}),
           as?confirmBtn('مسح الملف',function(){
-            if(lockStop(id))return;logFile(d,true);
+            if(lockStop(id))return;
+            askPin('مسح ملف',function(){logFile(d,true);
             D.docs=D.docs.filter(function(x){return x.id!==d.id});
-            as.delete(d.assetId).catch(function(){});remove('docs',d.id).then(draw);draw();
+            as.delete(d.assetId).catch(function(){});remove('docs',d.id).then(draw);draw();});
           },'btn small'):null));
       });
     });
@@ -2769,10 +2770,10 @@ function vFiles(){
     if(!canSet)return [empty('الملفات','الرقم السري لسه ما اتحددش. صاحب الصفحة هيحدده.')];
     var a=inp('pn1','password','',{inputmode:'numeric','aria-label':'اعمل رقم سري'}),b=inp('pn2','password','',{inputmode:'numeric','aria-label':'أكّد الرقم السري'}),er=h('div',{class:'err',role:'alert'});
     return [h('div',{class:'card',style:'max-width:420px'},h('h3',null,'اعمل رقم سري لصفحة الملفات'),
-      h('div',{class:'small-t'},'الرقم ده بيخفي صفحة الملفات. اكتب 4 أرقام أو أكتر.'),
+      h('div',{class:'small-t'},'الرقم ده بيخفي صفحة الملفات. اكتب 4 أرقام أو أكتر.'),h('div',{class:'small-t'},PIN_NOTE),
       fld('الرقم السري',a),fld('أكّد الرقم السري',b),er,
       h('div',{class:'actions'},h('button',{class:'btn primary',type:'button',onclick:function(){
-        if(a.value.length<4){er.textContent='اكتب رقم سري 4 أرقام على الأقل.';return}
+        if(!/^\d{4,}$/.test(a.value)){er.textContent='اكتب رقم سري 4 أرقام على الأقل (أرقام بس).';return}
         if(a.value!==b.value){er.textContent='الرقمين مش زي بعض.';return}
         sha(a.value).then(function(hs){UNL=true;persist('settings',{id:'pin',hash:hs,createdAt:new Date().toISOString()})});
       }},'احفظ الرقم')))];
@@ -2781,7 +2782,7 @@ function vFiles(){
     var pi=inp('pin','password','',{inputmode:'numeric','aria-label':'اكتب الرقم السري'}),e2=h('div',{class:'err',role:'alert'});
     function go(){sha(pi.value).then(function(hs){if(hs===pd.hash){UNL=true;render()}else{e2.textContent='الرقم السري غلط.';pi.value='';pi.focus()}})}
     pi.addEventListener('keydown',function(e){if(e.key==='Enter')go()});
-    return [h('div',{class:'card',style:'max-width:420px'},h('h3',null,'الملفات محمية برقم سري'),fld('اكتب الرقم السري',pi),e2,
+    return [h('div',{class:'card',style:'max-width:420px'},h('h3',null,'الملفات محمية برقم سري'),fld('اكتب الرقم السري',pi),h('div',{class:'small-t'},PIN_HINT),e2,
       h('div',{class:'actions'},h('button',{class:'btn primary',type:'button',onclick:go},'افتح')))];
   }
   var q=(S.fq||'').trim().toLowerCase();
@@ -2857,7 +2858,7 @@ function openRec(kind,rec,pre){
     fileBox=h('div',{class:'field full'},h('label',{for:'r-file'},'ملف إذن التسليم (PDF أو صورة)'),h('div',{class:'bar dz'},fileIn),
       rec&&recDocs(rec.id).length?h('div',null,recDocs(rec.id).map(function(d){return h('div',{class:'bar'},
         h('button',{class:'btn small',type:'button',onclick:function(){viewDoc(d)}},'عرض'),h('span',null,d.name),h('span',{class:'small-t'},fsize(d.size)),
-        delBtn('مسح',function(){if(lockStop(d.orderId))return;logFile(d,true);remove('docs',d.id);closeModal()}))})):null);
+        delBtn('مسح',function(){if(lockStop(d.orderId))return;askPin('مسح ملف',function(){logFile(d,true);remove('docs',d.id);closeModal()})}))})):null);
   }
   function reset(){warned=false;saveBtn.textContent='حفظ';err.textContent=''}
   function draw(){var o=orderOf(os.value);box.textContent='';box.appendChild(linesTable(k,o,M,vals,reset))}
@@ -3009,16 +3010,19 @@ function pinBox(title,body){
 }
 function alertBox(msg){var sc,ok=h('button',{class:'btn primary',type:'button',onclick:function(){sc.remove()}},'تمام');sc=pinBox('⚠ تنبيه',h('div',null,h('div',{class:'lockmsg'},msg),h('div',{class:'actions'},ok)));setTimeout(function(){ok.focus()},30)}
 /* --- admin PIN: the same PIN as the files page (settings doc 'pin', sha) --- */
+/* the PIN keeps mistakes away; it is not a security lock (stored as a hash, but a 4-digit number is easy to try) */
+var PIN_NOTE='الرقم السري بيمنع المسح والتعديل بالغلط، مش قفل أمان. خليه مع المدير بس.';
+var PIN_HINT='نسيت الرقم؟ الرقم بيحدده المدير، والمدير بس اللي يقدر يغيّره.';
 function pinSetForm(title,intro,after){
   if(usingDb&&!as){alertBox('الرقم السري للمدير لسه ما اتحددش. صاحب الصفحة هيحدده.');return}
   var a=inp('apn1','password','',{inputmode:'numeric','aria-label':'اعمل رقم سري'}),b=inp('apn2','password','',{inputmode:'numeric','aria-label':'أكّد الرقم السري'}),err=h('div',{class:'msg',role:'alert'}),sc;
   function go(){
-    if(a.value.length<4){err.textContent='اكتب رقم سري 4 أرقام على الأقل.';return}
+    if(!/^\d{4,}$/.test(a.value)){err.textContent='اكتب رقم سري 4 أرقام على الأقل (أرقام بس).';return}
     if(a.value!==b.value){err.textContent='الرقمين مش زي بعض.';return}
     sha(a.value).then(function(hs){var had=!!(pinDoc()&&pinDoc().hash);persist('settings',{id:'pin',hash:hs,createdAt:new Date().toISOString()});logAct('pin.set','',had?'اتغيّر الرقم السري للمدير':'اتعمل رقم سري للمدير',[]);sc.remove();if(after)after()});
   }
   b.addEventListener('keydown',function(e){if(e.key==='Enter')go()});
-  sc=pinBox(title,h('div',null,intro?h('div',{class:'small-t'},intro):null,fld('الرقم السري',a),fld('أكّد الرقم السري',b),err,
+  sc=pinBox(title,h('div',null,intro?h('div',{class:'small-t'},intro):null,h('div',{class:'small-t'},PIN_NOTE),fld('الرقم السري',a),fld('أكّد الرقم السري',b),err,
     h('div',{class:'actions'},h('button',{class:'btn primary',type:'button',onclick:go},'احفظ الرقم'),h('button',{class:'btn',type:'button',onclick:function(){sc.remove()}},'إلغاء'))));
   setTimeout(function(){a.focus()},30);
 }
@@ -3028,7 +3032,7 @@ function askPin(why,ok){
   var pi=inp('apin','password','',{inputmode:'numeric','aria-label':'اكتب الرقم السري'}),err=h('div',{class:'msg',role:'alert'}),sc;
   function chk(){sha(pi.value).then(function(hs){if(hs===pd.hash){sc.remove();ok()}else{err.textContent='الرقم السري غلط.';pi.value='';pi.focus()}})}
   pi.addEventListener('keydown',function(e){if(e.key==='Enter')chk()});
-  sc=pinBox('🔑 '+why,h('div',null,h('div',{class:'small-t'},'العملية دي للمدير بس. اكتب الرقم السري للمدير.'),fld('الرقم السري',pi),err,
+  sc=pinBox('🔑 '+why,h('div',null,h('div',{class:'small-t'},'العملية دي للمدير بس. اكتب الرقم السري للمدير.'),fld('الرقم السري',pi),h('div',{class:'small-t'},PIN_HINT),err,
     h('div',{class:'actions'},h('button',{class:'btn primary',type:'button',onclick:chk},'تأكيد'),h('button',{class:'btn',type:'button',onclick:function(){sc.remove()}},'إلغاء'))));
   setTimeout(function(){pi.focus()},30);
 }
@@ -3478,6 +3482,11 @@ function sbTest(url,key){
     return {ok:false,t:'تعذر الاتصال: '+(e.message||e.code||'')};
   },function(){return {ok:false,t:'تعذر الاتصال. اتأكد من الرابط والإنترنت.'}});
 }
+/* ===== settings behind the admin PIN =====
+   Changing where this browser keeps its data needs the manager's PIN (first use with no PIN yet: the usual "make a PIN" step, then go on).
+   A shared-mode page that is not signed in cannot read the PIN at all, and its settings change only this browser: it goes on without it. */
+function setPinGate(why,fn){if(usingDb&&!(window.MX_SHARED||{}).signedIn){fn();return}askPin(why,fn)}
+/* ===== end settings PIN ===== */
 function openSettings(){
   var sh=window.MX_SHARED||{},cfg=sbStored();
   var u=inp('sb-url','url',cfg?cfg.url:'',{placeholder:'https://xxxx.supabase.co',dir:'ltr',spellcheck:'false'}),
@@ -3500,7 +3509,7 @@ function openSettings(){
   var off=null;
   if(cfg){var armed=false;off=h('button',{class:'btn danger',type:'button',onclick:function(){
     if(!armed){armed=true;off.textContent='اضغط تاني للتأكيد';return}
-    try{localStorage.removeItem('mx-supabase')}catch(e){}location.reload();
+    setPinGate('الرجوع للوضع المحلي',function(){try{localStorage.removeItem('mx-supabase')}catch(e){}location.reload()});
   }},'ارجع للوضع المحلي على الجهاز ده')}
   var mig=null;
   if(usingDb&&db&&typeof db.insertNew==='function'){
@@ -3523,8 +3532,9 @@ function openSettings(){
     h('div',{class:'actions'},
       h('button',{class:'btn',type:'button',onclick:function(){var v=vals(),e=sbCheck(v.url,v.anonKey);if(e){msg.textContent=e;return}msg.textContent='جاري التجربة...';sbTest(v.url,v.anonKey).then(function(r){msg.textContent=r.t})}},'جرّب الاتصال'),
       h('button',{class:'btn primary',type:'button',onclick:function(){var v=vals(),e=sbCheck(v.url,v.anonKey);if(e){msg.textContent=e;return}
+        setPinGate('تغيير إعدادات التخزين المشترك',function(){
         try{localStorage.setItem('mx-supabase',JSON.stringify(v))}catch(x){msg.textContent='تعذر الحفظ في المتصفح.';return}
-        msg.textContent='✓ اتحفظ. الصفحة هتفتح تاني...';setTimeout(function(){location.reload()},400)}},'احفظ وشغّل التخزين المشترك'),
+        msg.textContent='✓ اتحفظ. الصفحة هتفتح تاني...';setTimeout(function(){location.reload()},400)})}},'احفظ وشغّل التخزين المشترك'),
       off),
     h('div',{class:'small-t'},'بيانات الجهاز ده المحلية مش بتتمسح لما تشغّل التخزين المشترك. لو حصلت مشكلة افتح الموقع بـ ?local=1 في آخر الرابط عشان تشوف بيانات الجهاز.'),
     h('div',{class:'actions'},h('button',{class:'btn',type:'button',onclick:function(){
