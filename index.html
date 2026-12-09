@@ -466,7 +466,8 @@ function calcOrder(o,M){
     var c={it:it,gv:gv,px:px,qty:n(it.qty),prod:a.prod,sent:a.sent,ret:a.ret,pack:a.pack,pass:a.pass,fail:a.fail,deliv:a.deliv};
     c.back=gv?a.ret:a.prod;c.out=gv?Math.max(0,a.sent-a.ret):0;c.toPack=Math.max(0,c.back-a.pack);
     var ms=D.mats.filter(function(m){return m.orderId===o.id&&(!m.itemId||m.itemId===it.id)});c.mat=!ms.length?'none':(ms.some(function(m){return n(m.required)>n(m.received)})?'short':'ok');
-    c.ready=Math.max(0,a.prod-c.out-a.deliv);c.remain=Math.max(0,c.qty-a.deliv);
+    /* a galvanized drawing is ready only after it came back from galvanizing; produced and never sent is not ready (bracket orders don't go to galvanizing, like anyGv below) */
+    c.ready=(gv&&divOf(o)!=='bracket')?Math.max(0,a.ret-a.deliv):Math.max(0,a.prod-c.out-a.deliv);c.remain=Math.max(0,c.qty-a.deliv);
     var tdy=today(),pl=((o.dplan||{})[it.id]||[]).slice().sort(function(p,q){return (p.date||'').localeCompare(q.date||'')}),cum=0,psum=0;c.planLate=0;
     c.plan=pl.map(function(b){var q=n(b.qty),got=Math.max(0,Math.min(q,a.deliv-cum));cum+=q;psum+=q;
       var st=got>=q?'done':(b.date&&b.date<tdy?'late':(got>0?'part':'next'));if(st==='late')c.planLate=Math.max(c.planLate,dayDiff(tdy,b.date));
