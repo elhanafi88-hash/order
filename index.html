@@ -1189,12 +1189,13 @@ function openStockIn(r){
   setTimeout(function(){q.focus()},30);
 }
 function openStockCount(r){
-  var err=h('div',{class:'msg',role:'alert'}),q=inp('sc-q','number',r.free,{min:'0',step:'any'}),nt=inp('sc-n','text','',{placeholder:'سبب الفرق (اختياري)'});
+  var err=h('div',{class:'msg',role:'alert'}),q=inp('sc-q','number',r.free,{min:'0',step:'any'}),nt=inp('sc-n','text','',{placeholder:'سبب الفرق (لازم)'});
   openModal('صحّح الرصيد في '+whOf(r),h('div',null,h('div',{class:'small-t'},r.code+' · '+(r.name||'')+' — السيستم بيقول في المخزن '+fq(r.free)+' '+(r.unit||'')),
-    h('div',{class:'grid',style:'margin-top:10px'},fld('العدد اللي لقيته فعلًا في المخزن (من غير المحجوز للأوردرات)',q),fld('ملاحظة',nt)),err,
+    h('div',{class:'grid',style:'margin-top:10px'},fld('العدد اللي لقيته فعلًا في المخزن (من غير المحجوز للأوردرات)',q),fld('سبب الفرق',nt)),err,
     h('div',{class:'actions'},h('button',{class:'btn primary',type:'button',onclick:function(){
       if(q.value===''||n(q.value)<0){err.textContent='اكتب العدد اللي لقيته فعلًا.';return}
       var dlt=r3(n(q.value)-r.free);if(!dlt){closeModal();return}
+      if(!nt.value.trim()){err.textContent='اكتب سبب الفرق. تصحيح الرصيد لازم يبقى ليه سبب (عدّ، تالف، غلط في التسجيل...).';nt.focus();return}
       moveStock(r.code,r.div,r.name,r.unit,dlt,{t:'adj',note:nt.value.trim()});closeModal();
     }},'حفظ'),h('button',{class:'btn',type:'button',onclick:closeModal},'إغلاق'))));
   setTimeout(function(){q.focus();q.select()},30);
