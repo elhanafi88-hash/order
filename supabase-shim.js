@@ -91,19 +91,69 @@
   }
 
   /* ---------- db ---------- */
+  /* Supabase answers at most 1000 rows per request, so every read goes page by page (ordered by id) until a short page. */
+  var PAGE = 1000;
+  function fetchAll(col, since) {
+    var out = [];
+    function page(from) {
+      var q = sb.from("docs").select("id,data").eq("col", col);
+      if (since) q = q.gte("data->>at", since);
+      return q.order("id").range(from, from + PAGE - 1).then(function (r) {
+        if (r.error) throw r.error;
+        var rows = r.data || [];
+        out = out.concat(rows);
+        return rows.length < PAGE ? out : page(from + PAGE);
+      });
+    }
+    return page(0);
+  }
+  function asDocs(rows) { return rows.map(function (row) { return { id: row.id, data: function () { return row.data || {}; } }; }); }
+  /* The activity log only grows, and the app writes one entry per action: it is not re-downloaded on every change.
+     At start only the last LOG_DAYS days are loaded; new entries are added from the realtime event (or right after this page saved them);
+     db.loadOlderLog() loads the rest when the log view asks for it. */
+  var LOG_DAYS = 60, LOG = null;
+  SH.logSince = ""; SH.logAll = false;
+  function logCache(cb, onErr) {
+    var rows = {}, t = 0;
+    var C = LOG = {
+      emit: function () { clearTimeout(t); t = setTimeout(function () { cb({ docs: asDocs(Object.keys(rows).map(function (id) { return { id: id, data: rows[id] }; })) }); }, 50); },
+      put: function (id, data) { rows[id] = data; C.emit(); },
+      drop: function (id) { delete rows[id]; C.emit(); },
+      load: function (since) {
+        return fetchAll("log", since).then(function (list) { list.forEach(function (r) { rows[r.id] = r.data || {}; }); C.emit(); },
+          function (e) { if (onErr) onErr(e); throw e; });
+      }
+    };
+    return C;
+  }
   var db = {
     collection: function (col) {
       return {
         onSnapshot: function (cb, onErr) {
+          var t = 0, ch;
+          if (col === "log") {
+            var C = logCache(cb, onErr);
+            SH.logSince = new Date(Date.now() - LOG_DAYS * 864e5).toISOString();
+            C.load(SH.logSince).catch(function () {});
+            ch = sb.channel("docs-" + col)
+              .on("postgres_changes", { event: "*", schema: "public", table: "docs", filter: "col=eq." + col }, function (p) {
+                p = p || {};
+                if (p.new && p.new.id) C.put(p.new.id, p.new.data || {});
+                else if (p.eventType === "DELETE" && p.old && p.old.id) C.drop(p.old.id);
+                /* an event without the row: fetch only the recent window again, never the whole log */
+                else { clearTimeout(t); t = setTimeout(function () { C.load(SH.logAll ? "" : SH.logSince).catch(function () {}); }, 150); }
+              })
+              .subscribe();
+            return function () { sb.removeChannel(ch); };
+          }
+          var seq = 0;
           function load() {
-            return sb.from("docs").select("id,data").eq("col", col).then(function (r) {
-              if (r.error) { if (onErr) onErr(r.error); return; }
-              cb({ docs: r.data.map(function (row) { return { id: row.id, data: function () { return row.data || {}; } }; }) });
-            });
+            var my = ++seq;
+            return fetchAll(col).then(function (rows) { if (my === seq) cb({ docs: asDocs(rows) }); },
+              function (e) { if (onErr) onErr(e); });
           }
           load();
-          var t = 0;
-          var ch = sb.channel("docs-" + col)
+          ch = sb.channel("docs-" + col)
             .on("postgres_changes", { event: "*", schema: "public", table: "docs", filter: "col=eq." + col },
               function () { clearTimeout(t); t = setTimeout(load, 150); })
             .subscribe();
@@ -122,7 +172,7 @@
           var now = new Date().toISOString();
           if (!opts || !("expect" in opts))
             return sb.from("docs").upsert({ col: col, id: id, data: data, updated_at: now })
-              .then(function (r) { if (r.error) throw r.error; });
+              .then(function (r) { if (r.error) throw r.error; if (col === "log" && LOG) LOG.put(id, data); });
           if (opts.expect === null)
             return sb.from("docs").insert({ col: col, id: id, data: data, updated_at: now })
               .then(function (r) { if (r.error) throw (r.error.code === "23505" ? conflict() : r.error); });
@@ -143,6 +193,12 @@
         }
       };
     }
+  };
+
+  /* the whole activity log (older than the first LOG_DAYS days too); resolves when it is in the page */
+  db.loadOlderLog = function () {
+    if (!LOG) return Promise.resolve();
+    return LOG.load("").then(function () { SH.logAll = true; });
   };
 
   /* Upload many records at once; a record whose id already exists is left as it is (never overwritten).

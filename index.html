@@ -3220,8 +3220,17 @@ function logSection(id){
   return [h('h3',null,'📜 السجل ('+L.length+')'),
     L.length?h('ul',{class:'tl'},L.slice(0,MAXS).map(function(e){return h('li',null,h('span',{class:'d'},fd(ldate(e.at))+' '+ltime(e.at)),h('span',{class:'k'},LA[e.action]||e.action),
       h('span',null,h('b',null,e.user||'—'),' · '+(e.summary||''),(e.details||[]).length?h('div',{class:'small-t'},e.details.join(' · ')):null))})):h('div',{class:'small-t'},'لسه مفيش تعديلات متسجلة على الأوردر ده.'),
-    L.length>MAXS?h('div',{class:'small-t'},'ظاهر آخر '+MAXS+'. الباقي في التقارير ← سجل التعديلات.'):null];
+    L.length>MAXS?h('div',{class:'small-t'},'ظاهر آخر '+MAXS+'. الباقي في التقارير ← سجل التعديلات.'):null,
+    logOlderBar(function(){if(!$('scrim').hidden)openDetail(id)})];
 }
+/* ===== shared log window: the shared storage loads only the recent log at start (supabase-shim.js); older entries on request ===== */
+function logOlderBar(after){
+  var sh=window.MX_SHARED;if(!usingDb||!db||typeof db.loadOlderLog!=='function'||!sh||!sh.logSince||sh.logAll)return null;
+  return h('div',{class:'small-t'},'السجل هنا بيبين التعديلات من '+fd(ldate(sh.logSince))+' بس. ',
+    h('button',{class:'btn small',type:'button',onclick:function(e){var b=e.currentTarget;b.disabled=true;b.textContent='جاري التحميل...';
+      db.loadOlderLog().then(function(){setTimeout(function(){render();if(after)after()},120)},function(){b.disabled=false;b.textContent='حمّل السجل القديم';notice('تعذر تحميل السجل القديم. جرّب تاني بعد شوية.')})}},'حمّل السجل القديم'));
+}
+/* ===== end shared log window ===== */
 function logMatch(e){
   var d=ldate(e.at);if(!inRange(d))return false;
   if(S.lu&&S.lu!=='all'&&(e.user||'')!==S.lu)return false;
@@ -3238,7 +3247,7 @@ function logFilters(){
   var us=h('select',{class:'in',id:'lu','aria-label':'اسم المستخدم',onchange:function(e){S.lu=e.target.value;render()}},[['all','كل المستخدمين']].concat(Object.keys(users).sort().map(function(u){return [u,u||'(من غير اسم)']})).map(function(c){return h('option',{value:c[0]},c[1])}));us.value=S.lu||'all';
   var as2=h('select',{class:'in',id:'la','aria-label':'العملية',onchange:function(e){S.la=e.target.value;render()}},[['all','كل العمليات']].concat(LAG).concat(Object.keys(LA).filter(function(k){return acts[k]}).map(function(k){return [k,LA[k]]})).map(function(c){return h('option',{value:c[0]},c[1])}));as2.value=S.la||'all';
   return [h('label',{class:'small-t',for:'lu'},'اسم المستخدم'),us,h('label',{class:'small-t',for:'la'},'العملية'),as2,
-    h('input',{class:'in',id:'lo',type:'search',placeholder:'رقم الأوردر',value:S.lo||'','aria-label':'رقم الأوردر',style:'width:130px',oninput:function(e){S.lo=e.target.value;render('lo')}})];
+    h('input',{class:'in',id:'lo',type:'search',placeholder:'رقم الأوردر',value:S.lo||'','aria-label':'رقم الأوردر',style:'width:130px',oninput:function(e){S.lo=e.target.value;render('lo')}}),logOlderBar()];
 }
 userBtn();
 setTimeout(function(){if(!curUser()&&!document.body.classList.contains('mx-readonly')&&$('scrim').hidden)openWho(true)},400);
