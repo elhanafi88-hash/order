@@ -3036,36 +3036,39 @@ function galvBtns(label,orderId,dns,after){
     h('button',{class:'btn small primary',type:'button',title:'كل القطع اللي عند الجلفنة رجعت النهارده',onclick:function(){quickReturn(galvPlan(dns,null),after)}},'✓ رجع من الجلفنة'),
     h('button',{class:'btn small',type:'button',onclick:function(){quickPartial(label,orderId||dns[0].orderId,dns,after)}},'رجع جزء'));
 }
-/* which DN came back: when part of a drawing comes back and more than one open DN holds it, the user picks the DN(s) instead of
-   charging the oldest one. want null (everything back) or a want that empties every DN holding those drawings needs no choice. */
+/* which DN came back: decided per drawing. A drawing needs a choice only when it sits on 2+ of these DNs and less than all of it came back;
+   every other drawing is recorded straight away on its own DN(s). The chosen and the direct parts are saved together as one return (one toast, one undo). */
 function galvRoute(dns,want,after){
   if(!want){quickReturn(galvPlan(dns,null),after);return}
   var keys=Object.keys(want).filter(function(k){return n(want[k])>0});
-  var hold=dns.filter(function(r){var g=galvOut(r);return keys.some(function(k){return n(g[k])>0})}),tot={};
-  hold.forEach(function(r){var g=galvOut(r);keys.forEach(function(k){tot[k]=r3((tot[k]||0)+n(g[k]))})});
-  var all=keys.every(function(k){return n(want[k])>=n(tot[k])-1e-9});
-  if(hold.length<=1||all){quickReturn(galvPlan(hold.length?hold:dns,want),after);return}
-  galvPickDn(hold,want,keys,after);
+  var hold=dns.filter(function(r){var g=galvOut(r);return keys.some(function(k){return n(g[k])>0})}),direct={},pickW={},pk=[];
+  keys.forEach(function(k){var on=0,tot=0;hold.forEach(function(r){var q=n(galvOut(r)[k]);if(q>0){on++;tot=r3(tot+q)}});
+    if(on>1&&n(want[k])<tot-1e-9){pickW[k]=want[k];pk.push(k)}else direct[k]=want[k]});
+  if(!pk.length){quickReturn(galvPlan(hold.length?hold:dns,want),after);return}
+  galvPickDn(hold.filter(function(r){var g=galvOut(r);return pk.some(function(k){return n(g[k])>0})}),pickW,pk,galvPlan(hold,direct),after);
 }
-function galvPickDn(hold,want,keys,after){
-  var oid=hold[0].orderId,pick={},err=h('div',{class:'msg',role:'alert'}),sum=h('div',{class:'small-t'}),sc,wtot=0;
+function galvMerge(a,b){var by={},out=[];a.concat(b).forEach(function(p){var x=by[p.r.id];if(!x){x=by[p.r.id]={r:p.r,lines:[]};out.push(x)}x.lines=x.lines.concat(p.lines)});return out}
+function galvPickDn(hold,want,keys,direct,after){
+  var oid=hold[0].orderId,pick={},err=h('div',{class:'msg',role:'alert'}),sum=h('div',{class:'small-t'}),sc,wtot=0,warned=false,first=null;
   keys.forEach(function(k){wtot=r3(wtot+n(want[k]))});
   function cover(){var left={},got=0;keys.forEach(function(k){left[k]=n(want[k])});
     hold.forEach(function(r){if(!pick[r.id])return;var g=galvOut(r);keys.forEach(function(k){var q=Math.min(left[k],n(g[k]));if(q>0){left[k]=r3(left[k]-q);got=r3(got+q)}})});return got}
-  function upd(){var got=cover();err.textContent='';
+  function upd(){var got=cover();err.textContent='';err.className='msg';warned=false;
     sum.textContent='هيتسجّل رجوع '+fq(got)+' من '+fq(wtot)+' قطعة على الإذونات المختارة.'}
   var rows=hold.map(function(r){var g=galvOut(r);
-    var cb=h('input',{type:'checkbox','aria-label':'إذن '+(r.dn||''),onchange:function(e){if(e.target.checked)pick[r.id]=1;else delete pick[r.id];upd()}});
+    var cb=h('input',{type:'checkbox','aria-label':'DN '+(r.dn||''),onchange:function(e){if(e.target.checked)pick[r.id]=1;else delete pick[r.id];upd()}});if(!first)first=cb;
     return h('tr',null,h('td',null,cb),h('td',null,r.dn||'—'),h('td',null,fd(r.date)),h('td',null,(r.galvanizer||'').trim()||'—'),
       h('td',null,keys.filter(function(k){return n(g[k])>0}).map(function(k){return itemName(oid,k)+' × '+fq(g[k])}).join('، '))) });
   function go(){var sel=hold.filter(function(r){return pick[r.id]});
-    if(!sel.length){err.textContent='علّم على الإذن اللي رجع فعلًا.';return}
-    sc.remove();quickReturn(galvPlan(sel,want),after)}
+    if(!sel.length){err.className='msg';err.textContent='علّم على الإذن اللي رجع فعلًا.';return}
+    var got=cover();
+    if(got<wtot-1e-9&&!warned){warned=true;err.className='msg warn';err.textContent='الإذونات المختارة فيها '+fq(got)+' قطعة بس من '+fq(wtot)+'. اضغط «سجّل» تاني لو ده صح، أو علّم على إذن كمان.';return}
+    sc.remove();quickReturn(galvMerge(direct,galvPlan(sel,want)),after)}
   sc=pinBox('↩ رجع على أنهي إذن؟',h('div',null,
     h('div',{class:'small-t'},'القطع دي عند الجلفنة على أكتر من إذن. علّم على الإذن (أو الإذونات) اللي رجع منه فعلًا.'),
     h('table',{class:'atbl'},h('thead',null,h('tr',null,['','رقم DN','التاريخ','مصنع الجلفنة','لسه عنده'].map(function(c){return h('th',null,c)}))),h('tbody',null,rows)),
     sum,err,h('div',{class:'actions'},h('button',{class:'btn primary',type:'button',onclick:go},'✓ سجّل الرجوع'),h('button',{class:'btn',type:'button',onclick:function(){sc.remove()}},'إلغاء'))));
-  upd();
+  upd();setTimeout(function(){if(first)first.focus()},30);
 }
 /* order details: what is at the galvanizer now, with the buttons */
 function galvBar(id){
@@ -3925,14 +3928,14 @@ Object.assign(FULL,{"حرّك الجدول شمال":"Move the table left","حر
 Object.assign(FULL,{"↩ رجع على أنهي إذن؟":"↩ Which DN came back?","القطع دي عند الجلفنة على أكتر من إذن. علّم على الإذن (أو الإذونات) اللي رجع منه فعلًا.":"These pieces are at the galvanizer on more than one DN. Tick the DN (or DNs) they actually came back on.",
  "لسه عنده":"Still there","علّم على الإذن اللي رجع فعلًا.":"Tick the DN that actually came back.","إلغاء":"Cancel","✓ سجّل الرجوع":"✓ Record the return"});
 PAT.push(
-  [/^(\d+) أوردرات? · المتبقي ([\d.,]+) قطعة$/g,function(m,a,b){return a+(a==='1'?' order':' orders')+' · remaining '+b+' pcs'}],
+  [/^(\d+) أوردر(?:ات)? · المتبقي ([\d.,]+) قطعة$/g,function(m,a,b){return a+(a==='1'?' order':' orders')+' · remaining '+b+' pcs'}],
   [/^الباقي ([\d.,]+) من غير ميعاد — حدد الدفعة الجاية:$/g,function(m,a){return a+' left without a date — set the next batch:'}],
   [/^بدء (\S+) ← خلوص (\S+)/g,function(m,a,b){return 'Start '+a+' → finish '+b}],
   [/ · تسليم (\d\d\/\d\d)$/g,function(m,a){return ' · delivery '+a}],
   [/^متأخر (\d+) يوم عن التسليم$/g,function(m,a){return 'Late '+a+(a==='1'?' day':' days')+' past delivery'}],
-  [/^متأخر (\d+) أيام$/g,function(m,a){return 'Late '+a+' days'}],
-  [/^اضغط لعرض: /g,function(){return 'Click to show: '}],
+  [/^متأخر (\d+) (?:أيام|يوم)$/g,function(m,a){return 'Late '+a+(a==='1'?' day':' days')}],
   [/^إيقاف أوردر /g,function(){return 'Hold order '}],
+  [/^الإذونات المختارة فيها ([\d.,]+) قطعة بس من ([\d.,]+)\. اضغط «سجّل» تاني لو ده صح، أو علّم على إذن كمان\.$/g,function(m,a,b){return 'The chosen DNs hold only '+a+' of '+b+' pieces. Press «Record» again if that is right, or tick another DN.'}],
   [/^هيتسجّل رجوع ([\d.,]+) من ([\d.,]+) قطعة على الإذونات المختارة\.$/g,function(m,a,b){return 'Will record '+a+' of '+b+' pieces as returned on the chosen DNs.'}],
   [/^✓ علّم على الإذونات اللي رجعت الأول\.$/g,function(){return '✓ Tick the DNs that came back first.'}]);
 
