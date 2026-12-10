@@ -2903,7 +2903,7 @@ function openRec(kind,rec,pre){
       /* galvanized pieces delivered above ready: record their return right here, then save as usual */
       if(kind==='deliv'){var want={};x.rows.forEach(function(c){var q=n((vals[c.it.id]||{}).qty);if(c.needRet&&c.out>0&&q>k.hint(c))want[c.it.id]=Math.min(c.out,r3(q-Math.max(0,k.hint(c))))});
         if(Object.keys(want).length&&!isLocked(o))err.appendChild(h('div',{style:'margin-top:6px'},h('button',{class:'btn small primary',type:'button',onclick:function(){
-          quickReturn(galvPlan(galvOpen(o.id),want),function(){M=agg(rec&&rec.id);draw();reset();err.className='msg';err.textContent='✓ اتسجّل رجوع القطع من الجلفنة. اضغط «حفظ» تاني عشان تكمّل التسليم.'})}},'✓ سجّل إنه رجع من الجلفنة')))}
+          galvRoute(galvOpen(o.id),want,function(){M=agg(rec&&rec.id);draw();reset();err.className='msg';err.textContent='✓ اتسجّل رجوع القطع من الجلفنة. اضغط «حفظ» تاني عشان تكمّل التسليم.'})}},'✓ سجّل إنه رجع من الجلفنة')))}
       return}
     var r=rec?Object.assign({},rec):{id:newId(),createdAt:new Date().toISOString()};
     r.orderId=o.id;r.lines=lines;if(k.type)r.type=k.type;if(kind==='galv'&&!r.returns)r.returns=[];
@@ -3024,7 +3024,7 @@ function quickPartial(title,orderId,dns,after){
     return h('tr',null,h('td',null,itemName(orderId,iid)),h('td',{class:'num'},fq(out[iid])),h('td',null,i))});
   function go(){var want={},bad='';Object.keys(ins).forEach(function(iid){var q=n(ins[iid].value);if(q<0)bad='الكمية مينفعش تكون بالسالب.';if(q>out[iid])bad=itemName(orderId,iid)+': أكتر من اللي عند الجلفنة ('+fq(out[iid])+').';if(q>0)want[iid]=q});
     if(bad){err.textContent=bad;return}if(!Object.keys(want).length){err.textContent='اكتب كمية راجعة لبند واحد على الأقل.';return}
-    sc.remove();quickReturn(galvPlan(dns,want),after)}
+    sc.remove();galvRoute(dns,want,after)}
   sc=pinBox('↩ '+title,h('div',null,h('div',{class:'small-t'},'اكتب اللي رجع فعلًا من كل رسمة. التاريخ النهارده، ومن غير ورق.'),
     h('table',{class:'atbl'},h('thead',null,h('tr',null,['الرسمة','عند الجلفنة','رجع'].map(function(c){return h('th',null,c)}))),h('tbody',null,rows)),err,
     h('div',{class:'actions'},h('button',{class:'btn primary',type:'button',onclick:go},'✓ سجّل الرجوع'),h('button',{class:'btn',type:'button',onclick:function(){sc.remove()}},'إلغاء'))));
@@ -3035,6 +3035,37 @@ function galvBtns(label,orderId,dns,after){
   return h('span',{class:'bar',style:'display:inline-flex;gap:6px',onclick:function(e){e.stopPropagation()}},
     h('button',{class:'btn small primary',type:'button',title:'كل القطع اللي عند الجلفنة رجعت النهارده',onclick:function(){quickReturn(galvPlan(dns,null),after)}},'✓ رجع من الجلفنة'),
     h('button',{class:'btn small',type:'button',onclick:function(){quickPartial(label,orderId||dns[0].orderId,dns,after)}},'رجع جزء'));
+}
+/* which DN came back: when part of a drawing comes back and more than one open DN holds it, the user picks the DN(s) instead of
+   charging the oldest one. want null (everything back) or a want that empties every DN holding those drawings needs no choice. */
+function galvRoute(dns,want,after){
+  if(!want){quickReturn(galvPlan(dns,null),after);return}
+  var keys=Object.keys(want).filter(function(k){return n(want[k])>0});
+  var hold=dns.filter(function(r){var g=galvOut(r);return keys.some(function(k){return n(g[k])>0})}),tot={};
+  hold.forEach(function(r){var g=galvOut(r);keys.forEach(function(k){tot[k]=r3((tot[k]||0)+n(g[k]))})});
+  var all=keys.every(function(k){return n(want[k])>=n(tot[k])-1e-9});
+  if(hold.length<=1||all){quickReturn(galvPlan(hold.length?hold:dns,want),after);return}
+  galvPickDn(hold,want,keys,after);
+}
+function galvPickDn(hold,want,keys,after){
+  var oid=hold[0].orderId,pick={},err=h('div',{class:'msg',role:'alert'}),sum=h('div',{class:'small-t'}),sc,wtot=0;
+  keys.forEach(function(k){wtot=r3(wtot+n(want[k]))});
+  function cover(){var left={},got=0;keys.forEach(function(k){left[k]=n(want[k])});
+    hold.forEach(function(r){if(!pick[r.id])return;var g=galvOut(r);keys.forEach(function(k){var q=Math.min(left[k],n(g[k]));if(q>0){left[k]=r3(left[k]-q);got=r3(got+q)}})});return got}
+  function upd(){var got=cover();err.textContent='';
+    sum.textContent='هيتسجّل رجوع '+fq(got)+' من '+fq(wtot)+' قطعة على الإذونات المختارة.'}
+  var rows=hold.map(function(r){var g=galvOut(r);
+    var cb=h('input',{type:'checkbox','aria-label':'إذن '+(r.dn||''),onchange:function(e){if(e.target.checked)pick[r.id]=1;else delete pick[r.id];upd()}});
+    return h('tr',null,h('td',null,cb),h('td',null,r.dn||'—'),h('td',null,fd(r.date)),h('td',null,(r.galvanizer||'').trim()||'—'),
+      h('td',null,keys.filter(function(k){return n(g[k])>0}).map(function(k){return itemName(oid,k)+' × '+fq(g[k])}).join('، '))) });
+  function go(){var sel=hold.filter(function(r){return pick[r.id]});
+    if(!sel.length){err.textContent='علّم على الإذن اللي رجع فعلًا.';return}
+    sc.remove();quickReturn(galvPlan(sel,want),after)}
+  sc=pinBox('↩ رجع على أنهي إذن؟',h('div',null,
+    h('div',{class:'small-t'},'القطع دي عند الجلفنة على أكتر من إذن. علّم على الإذن (أو الإذونات) اللي رجع منه فعلًا.'),
+    h('table',{class:'atbl'},h('thead',null,h('tr',null,['','رقم DN','التاريخ','مصنع الجلفنة','لسه عنده'].map(function(c){return h('th',null,c)}))),h('tbody',null,rows)),
+    sum,err,h('div',{class:'actions'},h('button',{class:'btn primary',type:'button',onclick:go},'✓ سجّل الرجوع'),h('button',{class:'btn',type:'button',onclick:function(){sc.remove()}},'إلغاء'))));
+  upd();
 }
 /* order details: what is at the galvanizer now, with the buttons */
 function galvBar(id){
@@ -3878,6 +3909,33 @@ PAT.push(
   [/^↩ رجوع من الجلفنة — أوردر /g,function(){return '↩ Return from galvanizing — order '}],
   [/^علّم إذن /g,function(){return 'Tick DN '}]);
 /* ===== end review fixes English ===== */
+/* ===== English leftovers (v3): exact texts and texts built with numbers ===== */
+Object.assign(FULL,{"حرّك الجدول شمال":"Move the table left","حرّك الجدول يمين":"Move the table right","لسه ما اتنتجش:":"Not produced yet:","· لسه ما اتسلّمش:":"· Not delivered yet:","· يروح الجلفنة / البودر:":"· To galvanizing / powder:",
+ "اختياري":"Optional","المخزن فيه منها وفي أوردرات ناقصاها":"In store and some orders are short of it","حتى بعد اللي في المخزن":"Even after what is in store",
+ "\"في المخزن\" = الكمية الحرة اللي لسه محدش حجزها. الحجز يدوي حسب الأولوية: اضغط \"حجز لأوردر\" واكتب كام لكل أوردر. اللي بيتحجز بيتخصم من المخزن ويتضاف للمتوفر في شيت الخامات.":"\"In store\" = the free quantity nobody has reserved yet. Reserving is manual, by priority: click \"Reserve for order\" and enter how much for each order. What is reserved is taken out of the store and added to the available quantity in the materials sheet.",
+ "الخامات اللي في الأوردرات بتظهر هنا لوحدها بالكود. ضيف رصيدك من زرار \"+ خامة للمخزن\" أو \"➕ زوّد كمية\".":"Materials used in orders show up here on their own, by code. Add your stock with \"+ Store material\" or \"➕ Add quantity\".",
+ "مفيش خامات بالفلتر ده":"No materials match this filter","المخزن فاضي":"The store is empty",
+ "البيانات محفوظة في المتصفح ده بس. خد نسخة احتياطية كل يوم أو بعد أي شغل مهم، واحتفظ بيها على الكمبيوتر أو الدرايف.":"Data is saved in this browser only. Take a backup every day or after any important work, and keep it on the computer or on Drive.",
+ "الاسترجاع بيضيف اللي في النسخة ومش موجود عندك، ومش بيمسح ولا بيغيّر حاجة موجودة.":"Restoring adds what is in the backup and missing here; it does not delete or change anything that exists.",
+ "مفيش أوردرات":"No orders","ملاحظة (اختياري) — مثلًا: مستنيين رسمة معدلة من المكتب":"Note (optional) — e.g. waiting for a revised drawing from the office","ملاحظة الإيقاف":"Hold note",
+ "عنوان المصنع":"Galvanizer address","تليفون المصنع":"Galvanizer phone","مكان التسليم (Delivery)":"Delivery place","رقم العربية (Vehicle Number)":"Vehicle number",
+ "تعذر تجهيز ملف PDF.":"Could not prepare the PDF.","تعذر تجهيز ملف PDF. جرّب «نسخ كنص» أو التحميل CSV.":"Could not prepare the PDF. Try \"Copy as text\" or the CSV download.",
+ "🔍 دور على الأوردر برقمه أو باسمه (في الشيت المفتوح)":"🔍 Find an order by number or name (in the open sheet)","متأخر أو هيتأخر عن التسليم":"Late or will be late",
+ "علّم على الإذونات اللي رجعت الأول.":"Tick the DNs that came back first."});
+Object.assign(FULL,{"↩ رجع على أنهي إذن؟":"↩ Which DN came back?","القطع دي عند الجلفنة على أكتر من إذن. علّم على الإذن (أو الإذونات) اللي رجع منه فعلًا.":"These pieces are at the galvanizer on more than one DN. Tick the DN (or DNs) they actually came back on.",
+ "لسه عنده":"Still there","علّم على الإذن اللي رجع فعلًا.":"Tick the DN that actually came back.","إلغاء":"Cancel","✓ سجّل الرجوع":"✓ Record the return"});
+PAT.push(
+  [/^(\d+) أوردرات? · المتبقي ([\d.,]+) قطعة$/g,function(m,a,b){return a+(a==='1'?' order':' orders')+' · remaining '+b+' pcs'}],
+  [/^الباقي ([\d.,]+) من غير ميعاد — حدد الدفعة الجاية:$/g,function(m,a){return a+' left without a date — set the next batch:'}],
+  [/^بدء (\S+) ← خلوص (\S+)/g,function(m,a,b){return 'Start '+a+' → finish '+b}],
+  [/ · تسليم (\d\d\/\d\d)$/g,function(m,a){return ' · delivery '+a}],
+  [/^متأخر (\d+) يوم عن التسليم$/g,function(m,a){return 'Late '+a+(a==='1'?' day':' days')+' past delivery'}],
+  [/^متأخر (\d+) أيام$/g,function(m,a){return 'Late '+a+' days'}],
+  [/^اضغط لعرض: /g,function(){return 'Click to show: '}],
+  [/^إيقاف أوردر /g,function(){return 'Hold order '}],
+  [/^هيتسجّل رجوع ([\d.,]+) من ([\d.,]+) قطعة على الإذونات المختارة\.$/g,function(m,a,b){return 'Will record '+a+' of '+b+' pieces as returned on the chosen DNs.'}],
+  [/^✓ علّم على الإذونات اللي رجعت الأول\.$/g,function(){return '✓ Tick the DNs that came back first.'}]);
+
 var LET=/[ء-ي]/,AR=/[؀-ۿ]/;
 var keys=Object.keys(DICT).sort(function(a,b){return b.length-a.length});
 function esc(s){return s.replace(/[.*+?^${}()|[\]\\\/]/g,'\\$&')}
