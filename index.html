@@ -3932,6 +3932,13 @@ Object.assign(FULL,{"↩ رجع على أنهي إذن؟":"↩ Which DN came bac
 PAT.push(
   [/^(\d+) أوردر(?:ات)? · المتبقي ([\d.,]+) قطعة$/g,function(m,a,b){return a+(a==='1'?' order':' orders')+' · remaining '+b+' pcs'}],
   [/الباقي ([\d.,]+) من غير ميعاد — حدد الدفعة الجاية:/g,function(m,a){return a+' left without a date — set the next batch:'}],
+  [/الباقي ([\d.,]+) من غير ميعاد(?! (?:تسليم|وصول))/g,function(m,a){return a+' left without a date'}],
+  [/الباقي من غير ميعاد ([\d.,]+)/g,function(m,a){return 'left without a date '+a}],
+  [/كمية الرسمة ([\d.,]+)/g,function(m,a){return 'Drawing quantity '+a}],
+  [/اتسلّم لحد دلوقتي ([\d.,]+)/g,function(m,a){return 'delivered so far '+a}],
+  [/في الدفعات ([\d.,]+)/g,function(m,a){return 'in batches '+a}],
+  [/الدفعات أكتر من الكمية بـ ([\d.,]+)/g,function(m,a){return 'batches exceed the quantity by '+a}],
+  [/كل الكمية ليها مواعيد ✓/g,function(){return 'the whole quantity has dates ✓'}],
   [/^بدء (\S+) ← خلوص (\S+)/g,function(m,a,b){return 'Start '+a+' → finish '+b}],
   [/ · تسليم (\d\d\/\d\d)$/g,function(m,a){return ' · delivery '+a}],
   [/^متأخر (\d+) يوم عن التسليم$/g,function(m,a){return 'Late '+a+(a==='1'?' day':' days')+' past delivery'}],
