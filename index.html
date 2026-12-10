@@ -2903,7 +2903,7 @@ function openRec(kind,rec,pre){
       /* galvanized pieces delivered above ready: record their return right here, then save as usual */
       if(kind==='deliv'){var want={};x.rows.forEach(function(c){var q=n((vals[c.it.id]||{}).qty);if(c.needRet&&c.out>0&&q>k.hint(c))want[c.it.id]=Math.min(c.out,r3(q-Math.max(0,k.hint(c))))});
         if(Object.keys(want).length&&!isLocked(o))err.appendChild(h('div',{style:'margin-top:6px'},h('button',{class:'btn small primary',type:'button',onclick:function(){
-          galvRoute(galvOpen(o.id),want,function(){M=agg(rec&&rec.id);draw();reset();err.className='msg';err.textContent='✓ اتسجّل رجوع القطع من الجلفنة. اضغط «حفظ» تاني عشان تكمّل التسليم.'})}},'✓ سجّل إنه رجع من الجلفنة')))}
+          galvRoute(galvOpen(o.id),want,function(t){M=agg(rec&&rec.id);draw();reset();err.className='msg';err.textContent=t>0?'✓ اتسجّل رجوع القطع من الجلفنة. اضغط «حفظ» تاني عشان تكمّل التسليم.':''})}},'✓ سجّل إنه رجع من الجلفنة')))}
       return}
     var r=rec?Object.assign({},rec):{id:newId(),createdAt:new Date().toISOString()};
     r.orderId=o.id;r.lines=lines;if(k.type)r.type=k.type;if(kind==='galv'&&!r.returns)r.returns=[];
@@ -3022,12 +3022,13 @@ function quickPartial(title,orderId,dns,after){
   var ins={},err=h('div',{class:'msg',role:'alert'}),sc;
   var rows=Object.keys(out).map(function(iid){var i=h('input',{class:'in',type:'number',min:'0',step:'1',value:String(out[iid]),'aria-label':itemName(orderId,iid),style:'width:90px'});ins[iid]=i;
     return h('tr',null,h('td',null,itemName(orderId,iid)),h('td',{class:'num'},fq(out[iid])),h('td',null,i))});
-  function go(){var want={},bad='';Object.keys(ins).forEach(function(iid){var q=n(ins[iid].value);if(q<0)bad='الكمية مينفعش تكون بالسالب.';if(q>out[iid])bad=itemName(orderId,iid)+': أكتر من اللي عند الجلفنة ('+fq(out[iid])+').';if(q>0)want[iid]=q});
+  function go(){var want={},bad='';Object.keys(ins).forEach(function(iid){var q=n(ins[iid].value);if(q<0)bad='الكمية مينفعش تكون بالسالب.';if(q>out[iid])bad=itemName(orderId,iid)+': أكتر من اللي عند الجلفنة ('+fq(out[iid])+').';if(q%1)bad=itemName(orderId,iid)+': اكتب عدد قطع صحيح.';if(q>0)want[iid]=q});
     if(bad){err.textContent=bad;return}if(!Object.keys(want).length){err.textContent='اكتب كمية راجعة لبند واحد على الأقل.';return}
     sc.remove();galvRoute(dns,want,after)}
   sc=pinBox('↩ '+title,h('div',null,h('div',{class:'small-t'},'اكتب اللي رجع فعلًا من كل رسمة. التاريخ النهارده، ومن غير ورق.'),
-    h('table',{class:'atbl'},h('thead',null,h('tr',null,['الرسمة','عند الجلفنة','رجع'].map(function(c){return h('th',null,c)}))),h('tbody',null,rows)),err,
+    h('table',{class:'atbl',style:'min-width:0'},h('thead',null,h('tr',null,['الرسمة','عند الجلفنة','رجع'].map(function(c){return h('th',null,c)}))),h('tbody',null,rows)),err,
     h('div',{class:'actions'},h('button',{class:'btn primary',type:'button',onclick:go},'✓ سجّل الرجوع'),h('button',{class:'btn',type:'button',onclick:function(){sc.remove()}},'إلغاء'))));
+  setTimeout(function(){var f=sc.querySelector('input');if(f){f.focus();f.select()}},30);
 }
 /* the two buttons: everything back / part of it */
 function galvBtns(label,orderId,dns,after){
@@ -3057,7 +3058,7 @@ function galvPickDn(hold,want,keys,direct,after){
     sum.textContent='هيتسجّل رجوع '+fq(got)+' من '+fq(wtot)+' قطعة على الإذونات المختارة.'}
   var rows=hold.map(function(r){var g=galvOut(r);
     var cb=h('input',{type:'checkbox','aria-label':'DN '+(r.dn||''),onchange:function(e){if(e.target.checked)pick[r.id]=1;else delete pick[r.id];upd()}});if(!first)first=cb;
-    return h('tr',null,h('td',null,cb),h('td',null,r.dn||'—'),h('td',null,fd(r.date)),h('td',null,(r.galvanizer||'').trim()||'—'),
+    return h('tr',null,h('td',null,cb),h('td',null,h('b',null,r.dn||'—'),h('div',{class:'small-t'},fd(r.date)+' · '+((r.galvanizer||'').trim()||'—'))),
       h('td',null,keys.filter(function(k){return n(g[k])>0}).map(function(k){return itemName(oid,k)+' × '+fq(g[k])}).join('، '))) });
   function go(){var sel=hold.filter(function(r){return pick[r.id]});
     if(!sel.length){err.className='msg';err.textContent='علّم على الإذن اللي رجع فعلًا.';return}
@@ -3066,8 +3067,9 @@ function galvPickDn(hold,want,keys,direct,after){
     sc.remove();quickReturn(galvMerge(direct,galvPlan(sel,want)),after)}
   sc=pinBox('↩ رجع على أنهي إذن؟',h('div',null,
     h('div',{class:'small-t'},'القطع دي عند الجلفنة على أكتر من إذن. علّم على الإذن (أو الإذونات) اللي رجع منه فعلًا.'),
-    h('table',{class:'atbl'},h('thead',null,h('tr',null,['','رقم DN','التاريخ','مصنع الجلفنة','لسه عنده'].map(function(c){return h('th',null,c)}))),h('tbody',null,rows)),
+    h('table',{class:'atbl',style:'min-width:0'},h('thead',null,h('tr',null,['','رقم DN','لسه عنده'].map(function(c){return h('th',{style:'white-space:normal'},c)}))),h('tbody',null,rows)),
     sum,err,h('div',{class:'actions'},h('button',{class:'btn primary',type:'button',onclick:go},'✓ سجّل الرجوع'),h('button',{class:'btn',type:'button',onclick:function(){sc.remove()}},'إلغاء'))));
+  var bx=sc.querySelector('.pinbox');if(bx)bx.style.width='min(560px,100%)';
   upd();setTimeout(function(){if(first)first.focus()},30);
 }
 /* order details: what is at the galvanizer now, with the buttons */
@@ -3929,12 +3931,17 @@ Object.assign(FULL,{"↩ رجع على أنهي إذن؟":"↩ Which DN came bac
  "لسه عنده":"Still there","علّم على الإذن اللي رجع فعلًا.":"Tick the DN that actually came back.","إلغاء":"Cancel","✓ سجّل الرجوع":"✓ Record the return"});
 PAT.push(
   [/^(\d+) أوردر(?:ات)? · المتبقي ([\d.,]+) قطعة$/g,function(m,a,b){return a+(a==='1'?' order':' orders')+' · remaining '+b+' pcs'}],
-  [/^الباقي ([\d.,]+) من غير ميعاد — حدد الدفعة الجاية:$/g,function(m,a){return a+' left without a date — set the next batch:'}],
+  [/الباقي ([\d.,]+) من غير ميعاد — حدد الدفعة الجاية:/g,function(m,a){return a+' left without a date — set the next batch:'}],
   [/^بدء (\S+) ← خلوص (\S+)/g,function(m,a,b){return 'Start '+a+' → finish '+b}],
   [/ · تسليم (\d\d\/\d\d)$/g,function(m,a){return ' · delivery '+a}],
   [/^متأخر (\d+) يوم عن التسليم$/g,function(m,a){return 'Late '+a+(a==='1'?' day':' days')+' past delivery'}],
   [/^متأخر (\d+) (?:أيام|يوم)$/g,function(m,a){return 'Late '+a+(a==='1'?' day':' days')}],
   [/^إيقاف أوردر /g,function(){return 'Hold order '}],
+  [/^اضغط لعرض: /g,function(){return 'Click to show: '}], /* tile titles set by tile-click.js */
+  [/تسجيل سريع \(من غير ورق\)/g,function(){return 'Quick entry (no paper)'}],
+  [/خامات ناقصة \((\d+)\)/g,function(m,a){return 'Materials short ('+a+')'}],
+  [/ من غير ميعاد وصول/g,function(){return ' with no arrival date'}],
+  [/: اكتب عدد قطع صحيح\./g,function(){return ': enter a whole number of pieces.'}],
   [/^الإذونات المختارة فيها ([\d.,]+) قطعة بس من ([\d.,]+)\. اضغط «سجّل» تاني لو ده صح، أو علّم على إذن كمان\.$/g,function(m,a,b){return 'The chosen DNs hold only '+a+' of '+b+' pieces. Press «Record» again if that is right, or tick another DN.'}],
   [/^هيتسجّل رجوع ([\d.,]+) من ([\d.,]+) قطعة على الإذونات المختارة\.$/g,function(m,a,b){return 'Will record '+a+' of '+b+' pieces as returned on the chosen DNs.'}],
   [/^✓ علّم على الإذونات اللي رجعت الأول\.$/g,function(){return '✓ Tick the DNs that came back first.'}]);
