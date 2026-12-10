@@ -3022,7 +3022,7 @@ function quickPartial(title,orderId,dns,after){
   var ins={},err=h('div',{class:'msg',role:'alert'}),sc;
   var rows=Object.keys(out).map(function(iid){var i=h('input',{class:'in',type:'number',min:'0',step:'1',value:String(out[iid]),'aria-label':itemName(orderId,iid),style:'width:90px'});ins[iid]=i;
     return h('tr',null,h('td',null,itemName(orderId,iid)),h('td',{class:'num'},fq(out[iid])),h('td',null,i))});
-  function go(){var want={},bad='';Object.keys(ins).forEach(function(iid){var q=n(ins[iid].value);if(q<0)bad='الكمية مينفعش تكون بالسالب.';if(q>out[iid])bad=itemName(orderId,iid)+': أكتر من اللي عند الجلفنة ('+fq(out[iid])+').';if(q%1)bad=itemName(orderId,iid)+': اكتب عدد قطع صحيح.';if(q>0)want[iid]=q});
+  function go(){var want={},bad='';Object.keys(ins).forEach(function(iid){var q=n(ins[iid].value);if(q<0)bad='الكمية مينفعش تكون بالسالب.';if(q>out[iid])bad=itemName(orderId,iid)+': أكتر من اللي عند الجلفنة ('+fq(out[iid])+').';if(q%1&&q!==out[iid])bad=itemName(orderId,iid)+': اكتب عدد قطع صحيح.';if(q>0)want[iid]=q});
     if(bad){err.textContent=bad;return}if(!Object.keys(want).length){err.textContent='اكتب كمية راجعة لبند واحد على الأقل.';return}
     sc.remove();galvRoute(dns,want,after)}
   sc=pinBox('↩ '+title,h('div',null,h('div',{class:'small-t'},'اكتب اللي رجع فعلًا من كل رسمة. التاريخ النهارده، ومن غير ورق.'),
@@ -3939,7 +3939,7 @@ PAT.push(
   [/^إيقاف أوردر /g,function(){return 'Hold order '}],
   [/^اضغط لعرض: /g,function(){return 'Click to show: '}], /* tile titles set by tile-click.js */
   [/تسجيل سريع \(من غير ورق\)/g,function(){return 'Quick entry (no paper)'}],
-  [/خامات ناقصة \((\d+)\)/g,function(m,a){return 'Materials short ('+a+')'}],
+  [/(?<![\u0600-\u06FF])(?:ال)?خامات ناقصة \((\d+)\)/g,function(m,a){return 'Materials short ('+a+')'}],
   [/ من غير ميعاد وصول/g,function(){return ' with no arrival date'}],
   [/: اكتب عدد قطع صحيح\./g,function(){return ': enter a whole number of pieces.'}],
   [/^الإذونات المختارة فيها ([\d.,]+) قطعة بس من ([\d.,]+)\. اضغط «سجّل» تاني لو ده صح، أو علّم على إذن كمان\.$/g,function(m,a,b){return 'The chosen DNs hold only '+a+' of '+b+' pieces. Press «Record» again if that is right, or tick another DN.'}],
