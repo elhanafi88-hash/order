@@ -1,8 +1,8 @@
-/* METAPLEX STEEL — Firebase backend for the public site (same Firebase project as the workers register).
+/* METAPLEX STEEL — Firebase backend for the public site (its own Firebase project, metaplex-orders, separate from the workers register).
    Gives the page the same db / assets / downloads interface it uses on claude.ai, backed by Cloud Firestore:
    only signed-in Google accounts that the Firestore rules allow can read and write.
    Every collection of this app is stored with the prefix "o_" (o_orders, o_mats, o_log, o_blobs, ...),
-   so it never mixes with the workers register's collections in the same project.
+   (kept from when it shared a project; the rules in firestore.rules cover exactly these collections).
    A record is stored as { j: JSON text of the record, at: record.at, u: record.updatedAt }:
    the JSON text keeps any shape the app saves (nested arrays, empty keys) exactly as it is.
    Add ?local=1 to the address to open the page on this browser's own data for one visit. */
@@ -70,7 +70,7 @@
     var msg = el("div", { class: "mx-msg", role: "status" });
     var card = el("div", { class: "mx-card" }, [
       el("h2", { text: "دخول الموظفين" }),
-      el("p", { class: "mx-sub", text: "ادخل بحساب Google المسموح له (نفس حساب سجل العمال). البيانات للموظفين المسموح لهم بس." }),
+      el("p", { class: "mx-sub", text: "ادخل بحساب Google المسموح له. البيانات للموظفين المسموح لهم بس." }),
       msg,
       el("div", { class: "mx-row" }, [
         el("button", { type: "button", class: "btn", text: "إلغاء", on: { click: function () { dlg.hidden = true; } } }),
