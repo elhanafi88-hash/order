@@ -57,6 +57,8 @@
   }
 
   function sys(v) { var t = num(v); return t ? '<div class="sys">' + t + '</div>' : ''; }
+  // A hand-filled progress box: two entry lines, each written as "qty · date"; the system figure sits small in the corner.
+  function slot2(v) { return '<td class="e2">' + sys(v) + '<div class="sl"></div><div class="sl"></div></td>'; }
   function itemsTable(r, manual) {
     var anyGv = r.rows.some(function (c) { return c.gv; });
     var head, cols, body, foot = '', blank = '';
@@ -70,8 +72,8 @@
       cols = anyGv ? 9 : 7;
       body = r.rows.map(function (c, i) {
         return '<tr class="w"><td class="c">' + (i + 1) + '</td><td>' + esc(c.name) + '</td><td class="c">' + esc(finEn(c)) + '</td><td class="c b">' + num(c.qty) +
-          '</td><td class="c">' + sys(c.prod) + '</td>' + (c.gv || !c.finish ? '<td class="c">' + sys(c.sent) + '</td><td class="c">' + sys(c.ret) + '</td>' : '<td class="c na">—</td><td class="c na">—</td>') +
-          '<td class="c">' + sys(c.deliv) + '</td><td></td></tr>';
+          '</td>' + slot2(c.prod) + (c.gv || !c.finish ? slot2(c.sent) + slot2(c.ret) : '<td class="c na">—</td><td class="c na">—</td>') +
+          slot2(c.deliv) + '<td></td></tr>';
       }).join('');
       for (var k = 0; k < 3; k++) blank += '<tr class="w blank">' + new Array(cols + 1).join('<td></td>') + '</tr>';
     } else {
@@ -159,7 +161,7 @@
       '<b>Division </b><span><bdi>' + esc(divEn(r)) + '</bdi>' + (r.owner ? ' · <bdi>' + esc(r.owner) + '</bdi>' : '') + '</span>' +
       '<b>Status </b><span>' + esc(stEn(r)) + (r.locked ? ' 🔒' : '') + '</span>' +
       '</div>' +
-      (manual ? '<div class="key"><span class="sys">6</span> Figure in the system when printed. Write the updates in the blank boxes.</div>' : '') +
+      (manual ? '<div class="key"><span class="sys">6</span> Figure in the system when printed. Write the updates in the blank boxes: one entry per line, <b>qty · date</b> (e.g. 8 · 9/12). More than 2 entries in a box: continue in the Follow-up log.</div>' : '') +
       '<h2>Drawings &amp; Quantities</h2>' + itemsTable(r, manual) +
       '<h2>Materials' +
       (shortN ? '<span class="tag"><bdi>Short ' + shortN + (noDate ? ' · No date ' + noDate : '') + '</bdi></span>' : '') + '</h2>' +
@@ -201,6 +203,7 @@
       '.pv{display:none}.dtc .pv:only-child{display:block;min-height:16px}.nt{min-width:70px}' +
       '.sys{font-size:9px;color:#888;font-weight:400;line-height:1;text-align:left}.na{color:#bbb}.fill{display:inline-block;min-width:110px;border-bottom:1px dotted #555;height:14px}' +
       '.key{font-size:10.5px;color:#555;margin:6px 0 0}.key .sys{display:inline-block;border:1px solid #ccc;padding:1px 4px;margin-inline-end:4px}' +
+      '.t tr.w td.e2{height:12mm;padding:0 3px;position:relative;vertical-align:top}.e2 .sys{position:absolute;top:1px;left:2px}.e2 .sl{height:6mm}.e2 .sl+.sl{border-top:1px dotted #9AA0AA}' +
       '.t tr.w td{height:9mm}.t.log td{height:9mm}h2{break-after:avoid}.end{break-inside:avoid}' +
       '.notes{margin-top:14px;font-size:12.5px}.notes .ln{border-bottom:1px dotted #777;min-height:24px;padding:4px 2px}' +
       '.sig{display:flex;justify-content:space-between;gap:20px;margin-top:26px;font-size:12.5px}.sig div{flex:1}.sig small{display:inline;margin-inline-start:4px;color:#555}' +
