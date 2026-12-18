@@ -75,7 +75,7 @@
           '</td>' + slot2(c.prod) + (c.gv || !c.finish ? slot2(c.sent) + slot2(c.ret) : '<td class="c na">—</td><td class="c na">—</td>') +
           slot2(c.deliv) + '<td></td></tr>';
       }).join('');
-      for (var k = 0; k < 3; k++) blank += '<tr class="w blank">' + new Array(cols + 1).join('<td></td>') + '</tr>';
+      for (var k = 0; k < 3; k++) blank += '<tr class="w blank">' + new Array(5).join('<td></td>') + new Array(5).join(slot2(0)) + '<td></td></tr>';
     } else {
       head = '<tr>' + th('#', '', '4%') + th('Drawing', 'الرسمة') + th('Finish', 'التشطيب', '10%') + th('Order Qty', 'المطلوب', '8%') +
         th('Produced', 'اتنتج', '8%') + (anyGv ? th('At Galv.', 'عند الجلفنة', '8%') + th('Back', 'راجع', '7%') : '') +
