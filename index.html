@@ -2648,7 +2648,7 @@ function parsePdo(buf){
       if(!r.date&&(m=l.s.match(/PDO\s*\d*\s*Date\s*(\d{1,2})\/(\d{1,2})\/(\d{4})/i)))r.date=m[3]+'-'+p2(+m[1])+'-'+p2(+m[2]);
       if(!r.title&&(m=l.s.match(/RAW\s*MATERIALS\s+(.+)$/i))&&!/Quantity|Unit|Raw\s*Materials/i.test(m[1]))r.title=m[1].trim();
       if(!r.title&&r.date&&!inRaw&&!/RAW\s*MATERIALS|PDO|PRODUCTION|DIVISION|^\*|^Sr\b/i.test(l.s)&&l.s.length>2)cand.push(l.s);
-      else if(!r.title&&cand.length&&/^RAW\s*MATERIALS\s*$/i.test(l.s))r.title=cand.join(' ').replace(/\s*\|\s*/g,' | ').replace(/\s+/g,' ').trim();
+      else if(!r.title&&cand.length&&/^RAW\s*MATERIALS\s*$/i.test(l.s)){r.title=cand.join(' ').replace(/\s*\|\s*/g,' | ').replace(/\s+/g,' ').trim();var pc=pdoClient(cand);r.client=pc.client;r.proj=pc.proj}
       if(done)return;
       if(/FINISHED\s*GOODS/i.test(l.s)&&inRaw){done=true;return}
       if(/^Sr\s+Code\s+Raw\s*Materials/i.test(l.s)){inRaw=true;return}
@@ -2692,6 +2692,14 @@ function addPdfItems(orderId,list){
   var add=pdfItems(list,o.items||[]);if(!add.length)return Promise.resolve(0);
   var ob=Object.assign({},o);ob.items=(o.items||[]).concat(add);if(typeof logAct==='function')logAct('order.edit',ob,'اتضاف '+add.length+' رسمة من ملف PDF',add.map(function(i){return i.name+' × '+i.qty}));return persist('orders',ob).then(function(){return add.length});
 }
+/* the job card's header line "DENPLEX 2222 | EXCEED" names the client after the "|"; the lines after it are the project ("3BR MIRROR BIG ROOF") */
+function segClient(t){t=String(t||'').trim();for(var i=0;i<CLIENT_RULES.length;i++)if(CLIENT_RULES[i][0].test(t))return CLIENT_RULES[i][1];t=t.replace(/\s*\[.*$/,'').replace(/\s+/g,' ').trim();var k=t.toUpperCase(),hit=clientList().filter(function(c){return c.toUpperCase()===k})[0];return hit||k}
+function pdoClient(lines){
+  var out={client:'',proj:''},i,m;
+  for(i=0;i<lines.length;i++){m=String(lines[i]).match(/^\s*DENPLEX\s*\d+\s*\|\s*([^|]+)((?:\|[^|]*)*)$/i);if(m){out.client=segClient(m[1]);break}}
+  if(out.client)out.proj=m[2].split('|').concat(lines.slice(i+1)).map(function(x){return String(x).trim()}).filter(function(x){return x&&!/^MATERIALS?\s+NEEDED/i.test(x)}).join(' ').replace(/\s+/g,' ').trim();
+  return out;
+}
 function projOf(t){var seg=String(t||'').split('|').map(function(x){return x.trim()}).filter(function(x){return x&&!/^(DENPLEX|FIBREX)\b/i.test(x)&&!/^UNEC/i.test(x)&&!/^SMD-/i.test(x)&&!/^CASE\b/i.test(x)&&!/^PDO\b/i.test(x)});return seg[0]||''}
 var pdfNew=[];
 function newOrderFromPdf(f,force){
@@ -2699,8 +2707,8 @@ function newOrderFromPdf(f,force){
     if(!r.no){var e=new Error('no');e.scan=r.scan;throw e}
     var id=(D.orders.filter(function(o){return normNo(o.no)===normNo(r.no)})[0]||{}).id,isNew=!id;
     if(isNew){id='pdo'+r.no;
-      var dd=force?[]:dupOf({id:id,no:r.no,title:r.title||'',site:projOf(r.title),items:pdfItems(r.items,[])});if(dd.length){pdfDup.push({f:f,no:r.no,d:dd});var de=new Error('dup');de.dup=dd;throw de}
-      var no0={id:id,no:r.no,division:S.impdv||'steel',title:r.title||('PDO '+r.no),site:projOf(r.title),owner:'',pdoDate:r.date,due:'',startDate:'',prodEnd:'',prodDays:'',galvDays:'',finDays:'',notes:r.items.length?'اتسجّل تلقائي من ملف PDF (الخامات والرسومات). راجع اسم المشروع والتشطيب.':'اتسجّل تلقائي من ملف PDF (الخامات بس). راجع اسم المشروع، وضيف الايتمات (الرسومات).',status:'active',createdAt:new Date().toISOString(),items:pdfItems(r.items,[])};
+      var dd=force?[]:dupOf({id:id,no:r.no,title:r.title||'',site:r.proj||projOf(r.title),client:r.client||'',items:pdfItems(r.items,[])});if(dd.length){pdfDup.push({f:f,no:r.no,d:dd});var de=new Error('dup');de.dup=dd;throw de}
+      var no0={id:id,no:r.no,division:S.impdv||'steel',title:r.title||('PDO '+r.no),site:r.proj||projOf(r.title),client:r.client||'',owner:'',pdoDate:r.date,due:'',startDate:'',prodEnd:'',prodDays:'',galvDays:'',finDays:'',notes:r.items.length?'اتسجّل تلقائي من ملف PDF (الخامات والرسومات). راجع اسم المشروع والتشطيب.':'اتسجّل تلقائي من ملف PDF (الخامات بس). راجع اسم المشروع، وضيف الايتمات (الرسومات).',status:'active',createdAt:new Date().toISOString(),items:pdfItems(r.items,[])};
       logOrder(null,no0,'من ملف PDF',['الملف: '+f.name]);return persist('orders',no0).then(function(){return [r,id,isNew,r.items.length]});
     }
     return addPdfItems(id,r.items).then(function(k){return [r,id,isNew,k]});
