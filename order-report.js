@@ -1,0 +1,259 @@
+/* METAPLEX – "تقرير للطباعة" add-on (Order report)
+ * Opens a printable A4 report for one order: its drawings with quantities
+ * (ordered / produced / galvanizing / delivered / remaining) and its materials
+ * with a "Delivery date" column to fill in by hand or on screen, for following up
+ * with the production team.
+ * Reads data through window.MX_APP.report(). The only thing it can change is the
+ * materials' expected arrival date, and only when "حفظ المواعيد في السيستم" is pressed.
+ */
+(function () {
+  'use strict';
+
+  function p2(v) { return String(v).padStart(2, '0'); }
+  function today() {
+    var d = new Date();
+    return d.getFullYear() + '-' + p2(d.getMonth() + 1) + '-' + p2(d.getDate());
+  }
+  function fmtDate(iso) {
+    var p = String(iso || '').split('-');
+    return p.length === 3 ? p[2] + '/' + p[1] + '/' + p[0] : (iso || '');
+  }
+  function esc(s) {
+    return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) {
+      return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c];
+    });
+  }
+  function num(v) {
+    var x = Math.round((Number(v) || 0) * 100) / 100;
+    return x.toLocaleString('en-US');
+  }
+  function app() { return window.MX_APP && window.MX_APP.report ? window.MX_APP : null; }
+  function images() {
+    var p = window.MX_PR_PDF || {};
+    return { logo: p.logo || '', footer: p.footer || '' };
+  }
+  function th(en, ar, w) {
+    return '<th' + (w ? ' style="width:' + w + '"' : '') + '>' + en + '<small>' + ar + '</small></th>';
+  }
+
+  /* orders for the switcher: open ones first, then by number */
+  function orderList() {
+    var a = app(), d = a && a.data ? a.data() : {};
+    return (d.orders || []).map(function (o) {
+      var closed = o.status === 'closed' || o.status === 'cancel';
+      return { id: o.id, no: o.no || '', label: (o.no || '') + ' · ' + (o.site || o.title || ''), closed: closed };
+    }).sort(function (x, y) {
+      return (x.closed === y.closed ? 0 : (x.closed ? 1 : -1)) || x.no.localeCompare(y.no, 'en', { numeric: true });
+    });
+  }
+
+  function itemsTable(r) {
+    var anyGv = r.rows.some(function (c) { return c.gv; });
+    var head = '<tr>' + th('#', '', '4%') + th('Drawing', 'الرسمة') + th('Finish', 'التشطيب', '11%') + th('Order Qty', 'المطلوب', '8%') +
+      th('Produced', 'اتنتج', '8%') + (anyGv ? th('At Galv.', 'عند الجلفنة', '8%') + th('Back', 'راجع', '7%') : '') +
+      th('Delivered', 'اتسلّم', '8%') + th('Ready', 'جاهز', '7%') + th('Remaining', 'متبقي', '8%') + '</tr>';
+    var cols = anyGv ? 10 : 8;
+    if (!r.rows.length) return '<table class="t"><thead>' + head + '</thead><tbody><tr class="empty"><td colspan="' + cols + '">No drawings registered — مفيش رسومات متسجلة</td></tr></tbody></table>';
+    var t = { qty: 0, prod: 0, out: 0, ret: 0, deliv: 0, ready: 0, remain: 0 };
+    var body = r.rows.map(function (c, i) {
+      Object.keys(t).forEach(function (k) { if ((k !== 'out' && k !== 'ret') || c.gv) t[k] += Number(c[k]) || 0; });
+      return '<tr><td class="c">' + (i + 1) + '</td><td>' + esc(c.name) + '</td><td class="c">' + esc(c.finish) + '</td><td class="c b">' + num(c.qty) +
+        '</td><td class="c">' + num(c.prod) + '</td>' + (anyGv ? '<td class="c">' + (c.gv ? num(c.out) : '—') + '</td><td class="c">' + (c.gv ? num(c.ret) : '—') + '</td>' : '') +
+        '<td class="c">' + num(c.deliv) + '</td><td class="c">' + num(c.ready) + '</td><td class="c b">' + num(c.remain) + '</td></tr>';
+    }).join('');
+    var foot = '<tr class="tot"><td></td><td>Total — الإجمالي</td><td></td><td class="c">' + num(t.qty) + '</td><td class="c">' + num(t.prod) + '</td>' +
+      (anyGv ? '<td class="c">' + num(t.out) + '</td><td class="c">' + num(t.ret) + '</td>' : '') +
+      '<td class="c">' + num(t.deliv) + '</td><td class="c">' + num(t.ready) + '</td><td class="c">' + num(t.remain) + '</td></tr>';
+    return '<table class="t"><thead>' + head + '</thead><tbody>' + body + foot + '</tbody></table>';
+  }
+
+  function dateCell(id, val, ro) {
+    var ok = /^\d{4}-\d{2}-\d{2}$/.test(val || '');
+    if (!ok && !ro) return '<td class="c dtc"><input type="date" class="dt" data-id="' + esc(id) + '" data-was="" value="">' +
+      '<span class="pv">' + esc(val || '') + '</span>' + (val ? '<div class="sub">' + esc(val) + '</div>' : '') + '</td>';
+    return '<td class="c dtc">' + (ro ? '' : '<input type="date" class="dt" data-id="' + esc(id) + '" data-was="' + esc(val) + '" value="' + esc(val) + '">') +
+      '<span class="pv">' + esc(val ? fmtDate(val) : '') + '</span></td>';
+  }
+  function matRow(m, i, ro) {
+    var cls = m.short > 0 ? '' : ' class="full"';
+    return '<tr' + cls + '><td class="c n">' + (i + 1) + '</td><td class="c">' + esc(m.code) + '</td><td>' + esc(m.name) +
+      (m.item ? '<div class="sub">' + esc(m.item) + '</div>' : '') + '</td><td class="c">' + esc(m.unit) + '</td><td class="c">' + num(m.required) +
+      '</td><td class="c">' + num(m.received) + '</td><td class="c b' + (m.short > 0 ? ' red' : '') + '">' + (m.short > 0 ? num(m.short) : '✓') +
+      '</td><td class="c">' + esc(m.reqDate ? fmtDate(m.reqDate) : '—') + '</td>' +
+      (m.short > 0 ? dateCell(m.id, m.expected, ro) : '<td class="c ok">Received<small>وصلت</small></td>') +
+      '<td class="nt" contenteditable data-was="' + esc((m.notes || '').trim()) + '">' + esc(m.notes) + '</td></tr>';
+  }
+  function blankMatRow() {
+    return '<tr class="blank"><td class="c n"></td><td class="c" contenteditable></td><td contenteditable></td><td class="c" contenteditable></td><td class="c" contenteditable></td>' +
+      '<td class="c" contenteditable></td><td class="c" contenteditable></td><td class="c" contenteditable></td><td class="c dtc"><span class="pv"></span></td><td class="nt" contenteditable></td></tr>';
+  }
+  function matsTable(r, shortOnly) {
+    var head = '<tr>' + th('#', '', '4%') + th('Code', 'الكود', '8%') + th('Material', 'الخامة') + th('Unit', 'الوحدة', '6%') + th('Required', 'المطلوب', '8%') +
+      th('Received', 'المستلم', '8%') + th('Short', 'الناقص', '7%') + th('Requested', 'اتطلب', '9%') + th('Delivery Date', 'موعد التوريد', '13%') + th('Notes', 'ملاحظات', '14%') + '</tr>';
+    var list = r.mats.filter(function (m) { return !shortOnly || m.short > 0; });
+    list.sort(function (a, b) { return (a.short > 0 ? 0 : 1) - (b.short > 0 ? 0 : 1); });
+    var body = list.length ? list.map(function (m, i) { return matRow(m, i, r.locked); }).join('') :
+      '<tr class="empty"><td colspan="10">' + (r.mats.length ? 'All materials received — كل الخامات وصلت' : 'No materials registered — مفيش خامات متسجلة') + '</td></tr>';
+    return '<table class="t m"><thead>' + head + '</thead><tbody id="or-mats">' + body + '</tbody></table>';
+  }
+
+  function sheetHTML(r, shortOnly) {
+    var img = images();
+    var shortN = r.mats.filter(function (m) { return m.short > 0; }).length;
+    var noDate = r.mats.filter(function (m) { return m.short > 0 && !m.expected; }).length;
+    return '<table class="pg"><tbody><tr><td>' + (img.logo ? '<img class="logo" src="' + img.logo + '" alt="METAPLEX">' : '<div class="logo-t">METAPLEX STEEL</div>') +
+      '<h1>ORDER REPORT<small>تقرير أوردر</small></h1>' +
+      '<div class="info">' +
+      '<b>Order No. <small>رقم الأوردر</small></b><span class="big">' + esc(r.no) + '</span>' +
+      '<b>Print date <small>تاريخ الطباعة</small></b><span>' + fmtDate(today()) + '</span>' +
+      '<b>Project <small>المشروع</small></b><span>' + esc(r.project || '—') + '</span>' +
+      '<b>Client <small>العميل</small></b><span>' + esc(r.client || '—') + '</span>' +
+      (r.title && r.title !== r.project ? '<b>Description <small>الوصف</small></b><span class="wide">' + esc(r.title) + '</span>' : '') +
+      '<b>PDO date <small>أمر الإنتاج</small></b><span>' + esc(r.pdoDate ? fmtDate(r.pdoDate) : '—') + '</span>' +
+      '<b>Required delivery <small>التسليم المطلوب</small></b><span class="b">' + esc(r.due ? fmtDate(r.due) : '—') + '</span>' +
+      '<b>Division <small>القسم</small></b><span><bdi>' + esc(r.division || '—') + '</bdi>' + (r.owner ? ' · <bdi>' + esc(r.owner) + '</bdi>' : '') + '</span>' +
+      '<b>Status <small>الحالة</small></b><span>' + esc(r.status) + (r.locked ? ' 🔒' : '') + '</span>' +
+      '</div>' +
+      '<h2>Drawings &amp; Quantities<small>الرسومات والكميات</small></h2>' + itemsTable(r) +
+      '<h2>Materials<small>الخامات</small>' +
+      (shortN ? '<span class="tag"><bdi>Short ' + shortN + (noDate ? ' · No date ' + noDate : '') + '</bdi> <bdi dir="rtl">ناقص ' + shortN + (noDate ? ' · من غير موعد ' + noDate : '') + '</bdi></span>' : '') + '</h2>' +
+      matsTable(r, shortOnly) +
+      '<div class="notes"><b>Production notes <small>ملاحظات الإنتاج</small></b><div class="ln" contenteditable></div><div class="ln" contenteditable></div><div class="ln" contenteditable></div></div>' +
+      '<div class="sig"><div>Production <small>الإنتاج</small><span></span></div><div>Store <small>المخزن</small><span></span></div><div>Approved by <small>الاعتماد</small><span></span></div></div>' +
+      '</td></tr></tbody><tfoot><tr><td><div class="fsp"></div></td></tr></tfoot></table>' +
+      (img.footer ? '<img class="foot" src="' + img.footer + '" alt="">' : '');
+  }
+
+  function buildHTML(orderId) {
+    var a = app(), r = a ? a.report(orderId) : null;
+    var opts = orderList().map(function (o) {
+      return '<option value="' + esc(o.id) + '"' + (o.id === orderId ? ' selected' : '') + '>' + esc(o.label) + (o.closed ? ' (مقفول/ملغي)' : '') + '</option>';
+    }).join('');
+    return '<!doctype html><html lang="en"><head><meta charset="utf-8"><title>Order Report ' + esc(r ? r.no : '') + '</title>' +
+      '<style>' +
+      '@page{size:A4;margin:10mm 10mm 0 10mm}' +
+      '*{box-sizing:border-box}body{font-family:Arial,Helvetica,sans-serif;color:#111;margin:0;padding:12px 18px 150px}' +
+      'small{display:block;font-size:.78em;font-weight:400;opacity:.85}' +
+      '.logo{width:210px;display:block}.logo-t{font-size:22px;font-weight:700;color:#B5481A}' +
+      'h1{text-align:center;font-size:20px;margin:4px 0 12px;letter-spacing:1px}h1 small{display:inline;margin-inline-start:8px;font-size:15px}' +
+      'h2{font-size:14px;margin:16px 0 6px;border-bottom:2px solid #1E2433;padding-bottom:3px;display:flex;align-items:baseline;gap:8px}h2 small{display:inline;font-size:12px}' +
+      'h2 .tag{margin-inline-start:auto;font-size:11.5px;color:#B00020;font-weight:700}' +
+      '.info{display:grid;grid-template-columns:150px 1fr 160px 1fr;gap:5px 8px;font-size:12.5px;border:1px solid #9AA0AA;border-radius:4px;padding:8px}' +
+      '.info b small{display:inline;margin-inline-start:4px;color:#555}.info .big{font-size:15px;font-weight:700}.info .wide{grid-column:span 3}.b{font-weight:700}' +
+      'table.t{width:100%;border-collapse:collapse;font-size:11.5px}' +
+      '.t th{background:#1E2433;color:#fff;padding:5px 4px;border:1px solid #9AA0AA;font-size:11px;vertical-align:middle}.t th small{font-size:10px}' +
+      '.t td{border:1px solid #9AA0AA;padding:5px 4px;vertical-align:middle}.t tbody tr:nth-child(even){background:#F2F4F7}' +
+      '.t td.c{text-align:center}.t .sub{font-size:10px;color:#555}.t .red{color:#B00020}.t .ok{color:#1F7A3A;font-size:10.5px}' +
+      '.t tr.tot td{font-weight:700;background:#E6E9EF}.t tr{page-break-inside:avoid}.empty td{text-align:center;color:#777}' +
+      '.t tr.full td{color:#555}' +
+      '.dtc{min-width:92px}.dt{width:100%;font-size:11.5px;padding:2px;border:1px solid #bbb;border-radius:4px}.dt.ch{background:#FFF3C4;border-color:#E0A800}' +
+      '.pv{display:none}.dtc .pv:only-child{display:block;min-height:16px}.nt{min-width:70px}' +
+      '.notes{margin-top:14px;font-size:12.5px}.notes .ln{border-bottom:1px dotted #777;min-height:24px;padding:4px 2px}' +
+      '.sig{display:flex;justify-content:space-between;gap:20px;margin-top:26px;font-size:12.5px}.sig div{flex:1}.sig small{display:inline;margin-inline-start:4px;color:#555}' +
+      '.sig span{display:block;border-bottom:1px solid #333;height:26px}' +
+      '.foot{position:fixed;left:0;right:0;bottom:0;width:100%}' +
+      'table.pg{width:100%;border-collapse:collapse}table.pg>tbody>tr>td,table.pg>tfoot>tr>td{padding:0;border:0}.fsp{height:0}' +
+      '.tools{direction:rtl;position:sticky;top:0;background:#FFF7E8;border:1px solid #E8C98A;border-radius:8px;padding:10px;margin:0 0 12px;display:flex;flex-wrap:wrap;gap:8px;align-items:center;font-size:13px;z-index:2}' +
+      '.tools button{background:#B5481A;color:#fff;border:0;border-radius:6px;padding:7px 12px;font-size:13px;cursor:pointer}' +
+      '.tools button.sec{background:#fff;color:#333;border:1px solid #bbb}.tools button:disabled{opacity:.5;cursor:wait}' +
+      '.tools select{padding:5px 7px;border:1px solid #bbb;border-radius:6px;font-size:13px;max-width:320px}.tools .hint{color:#666;width:100%}' +
+      '[contenteditable]:focus{outline:2px solid #E8C98A}' +
+      '@media print{.tools{display:none}body{padding:0}.fsp{height:38mm}[contenteditable]{outline:none}' +
+      '.dt{display:none}.pv{display:block;min-height:16px}.pv:empty{border-bottom:1px dotted #555;margin:0 4px}' +
+      '.t th{-webkit-print-color-adjust:exact;print-color-adjust:exact}.t tbody tr:nth-child(even),.t tr.tot td{-webkit-print-color-adjust:exact;print-color-adjust:exact}}' +
+      '</style></head><body>' +
+      '<div class="tools">' +
+      '<label>الأوردر: <select id="or-order">' + opts + '</select></label>' +
+      '<label><input type="checkbox" id="or-short"> الخامات الناقصة بس</label>' +
+      '<button id="or-print">🖨️ طباعة / حفظ PDF</button>' +
+      '<button id="or-save" class="sec" title="يحفظ المواعيد اللي كتبتها هنا كـ«وصول متوقع» للخامات في السيستم">💾 حفظ المواعيد في السيستم</button>' +
+      '<button id="or-blank" class="sec" title="سطر فاضي في جدول الخامات تكتب فيه بالقلم">+ سطر فاضي</button>' +
+      '<span id="or-msg" role="status" style="font-weight:700"></span>' +
+      '<span class="hint">اكتب موعد توريد كل خامة ناقصة هنا واحفظه، أو سيب الخانة فاضية وتتطبع سطر تكتب فيه بالقلم. الملاحظات تقدر تكتبها بالضغط على الخانة.</span>' +
+      '</div>' +
+      '<div id="or-sheet">' + (r ? sheetHTML(r, false) : '<p style="direction:rtl">الأوردر ده مش موجود أو السيستم لسه بيحمّل. اقفل النافذة وافتحها تاني من تفاصيل الأوردر.</p>') + '</div>' +
+      '</body></html>';
+  }
+
+  function wire(doc, orderId) {
+    var $ = function (id) { return doc.getElementById(id); };
+    var win = doc.defaultView;
+    var cur = orderId;
+    function say(t, ok) { var m = $('or-msg'); m.textContent = t; m.style.color = ok ? '#1F7A3A' : '#B00020'; }
+    function inputs() { return [].slice.call(doc.querySelectorAll('.dt')); }
+    function changed() { return inputs().filter(function (i) { return i.value !== i.getAttribute('data-was'); }); }
+    function renumber() {
+      [].forEach.call(doc.querySelectorAll('#or-mats tr'), function (tr, i) { var c = tr.querySelector('.n'); if (c) c.textContent = i + 1; });
+    }
+    function render() {
+      var a = app(), r = a ? a.report(cur) : null;
+      $('or-sheet').innerHTML = r ? sheetHTML(r, $('or-short').checked) : '<p style="direction:rtl">الأوردر ده مش موجود.</p>';
+      doc.title = 'Order Report ' + (r ? r.no : '');
+      if (r && r.locked) say('🔒 الأوردر مقفول: تقدر تطبع، بس المواعيد مش هتتحفظ في السيستم.', false);
+    }
+    function typed() {
+      return [].some.call(doc.querySelectorAll('#or-sheet [contenteditable]'), function (e) { return e.textContent.trim() && e.textContent.trim() !== (e.getAttribute('data-was') || ''); });
+    }
+    function confirmLose() {
+      if (!changed().length && typed()) return win.confirm('الملاحظات اللي كتبتها في التقرير مش بتتحفظ في السيستم وهتتمسح لو غيّرت العرض. تكمل؟');
+      return !changed().length || win.confirm('فيه مواعيد كتبتها وما اتحفظتش في السيستم. تكمل من غير حفظ؟');
+    }
+    doc.addEventListener('input', function (e) {
+      var t = e.target;
+      if (!t.classList || !t.classList.contains('dt')) return;
+      var pv = t.parentNode.querySelector('.pv');
+      if (pv) pv.textContent = t.value ? fmtDate(t.value) : '';
+      t.classList.toggle('ch', t.value !== t.getAttribute('data-was'));
+      say('', true);
+    });
+    $('or-order').onchange = function () {
+      if (!confirmLose()) { this.value = cur; return; }
+      cur = this.value; say('', true); render();
+    };
+    $('or-short').onchange = function () {
+      if (!confirmLose()) { this.checked = !this.checked; return; }
+      render();
+    };
+    $('or-print').onclick = function () {
+      if (changed().length) say('تنبيه: فيه مواعيد ما اتحفظتش في السيستم (هتتطبع عادي).', false);
+      win.focus(); win.print();
+    };
+    $('or-blank').onclick = function () {
+      var body = $('or-mats'); if (!body) return;
+      var empty = body.querySelector('tr.empty'); if (empty) empty.remove();
+      body.insertAdjacentHTML('beforeend', blankMatRow()); renumber();
+    };
+    $('or-save').onclick = function () {
+      var a = app(), btn = this;
+      if (!win.opener || win.opener.closed) { say('صفحة السيستم اتقفلت أو اتحدّثت. افتح التقرير تاني من تفاصيل الأوردر عشان تحفظ.', false); return; }
+      if (!a || !a.setMatDates) { say('السيستم مقفول أو لسه بيحمّل. افتح التقرير تاني من تفاصيل الأوردر.', false); return; }
+      var list = changed().map(function (i) { return { id: i.getAttribute('data-id'), date: i.value }; });
+      if (!list.length) { say('مفيش مواعيد جديدة تتحفظ.', true); return; }
+      btn.disabled = true; say('جاري الحفظ…', true);
+      a.setMatDates(cur, list).then(function (res) {
+        if (res.saved < res.total) say('اتحفظ ' + res.saved + ' من ' + res.total + ' بس. حد تاني عدّل في نفس الوقت أو النت فصل — راجع وجرّب تاني.', false);
+        else {
+          inputs().forEach(function (i) { i.setAttribute('data-was', i.value); i.classList.remove('ch'); });
+          say('✓ اتحفظ ' + res.saved + (res.saved === 1 ? ' موعد' : ' مواعيد') + ' في السيستم.', true);
+        }
+      }).catch(function (e) {
+        say((e && e.message) || 'تعذر الحفظ. جرّب تاني.', false);
+      }).then(function () { btn.disabled = false; });
+    };
+    win.addEventListener('beforeunload', function (e) {
+      if (changed().length) { e.preventDefault(); e.returnValue = ''; }
+    });
+    var r0 = app() ? app().report(cur) : null;
+    if (r0 && r0.locked) say('🔒 الأوردر مقفول: تقدر تطبع، بس المواعيد مش هتتحفظ في السيستم.', false);
+  }
+
+  function openReport(orderId) {
+    if (!app()) { alert('السيستم لسه بيحمّل. استنى ثانية وجرّب تاني.'); return; }
+    var w = window.open('', '_blank');
+    if (!w) { alert('المتصفح منع فتح نافذة جديدة — اسمح بالـ popups للموقع ده'); return; }
+    w.document.open(); w.document.write(buildHTML(orderId)); w.document.close();
+    wire(w.document, orderId);
+  }
+
+  window.MX_ORDER_REPORT = { open: openReport, build: buildHTML };
+})();
