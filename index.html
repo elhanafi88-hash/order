@@ -2048,7 +2048,7 @@ function dailyRows(R){
   var T=R.tot;rows.push([drL('المفتوح','Open totals'),String(T.orders),'','',fq(T.rem),drL('الكمية ','qty ')+fq(T.qty)+' · '+drL('اتنتج ','produced ')+fq(T.prod)+' · '+drL('اتسلّم ','delivered ')+fq(T.deliv)+' · '+drL('جاهز ','ready ')+fq(T.ready)+' · '+drL('عند الجلفنة ','at galvanizing ')+fq(T.out)]);
   return {H:H,R:rows};
 }
-/* same quoting as csv(), but in the language on screen */
+/* same quoting as csv(); always English */
 function drCsv(rep){return '﻿'+[rep.H].concat(rep.R).map(function(r){return r.map(function(c){return '"'+String(c==null?'':c).replace(/"/g,'""')+'"'}).join(',')}).join('\r\n')}
 /* PDF (English, like the office report): drawn with the office-report machinery */
 OFFICE_PDF_X.daily=function(P){
@@ -2122,7 +2122,7 @@ function vDaily(){
     return [h('h2',{class:'sec'},t+' ('+fq(drSum(gs))+' قطعة)'),tbl(['الأوردر','الرسمة','الكمية'],rs,520)];
   }
   function sec(t,list,head,fn,minw){return [h('h2',{class:'sec'},t+' ('+list.length+')'),list.length?tbl(head,list.map(fn),minw||760):h('div',{class:'small-t'},'مفيش.')]}
-  var pre=h('pre',{'data-noi18n':'1',style:'white-space:pre-wrap;direction:ltr;text-align:left;font:inherit;font-size:13px;margin:8px 0 0;padding:10px;border:1px solid var(--line);border-radius:8px;max-width:520px','data-noi18n':''},dailyText(R));
+  var pre=h('pre',{style:'white-space:pre-wrap;direction:ltr;text-align:left;font:inherit;font-size:13px;margin:8px 0 0;padding:10px;border:1px solid var(--line);border-radius:8px;max-width:520px','data-noi18n':''},dailyText(R));
   return [bar,dvb,note,tiles,
     mvSec(wk?'🏭 اتنتج في الأسبوع':'🏭 اتنتج النهارده',R.prod),
     mvSec(wk?'🔥 اتبعت للجلفنة في الأسبوع':'🔥 اتبعت للجلفنة النهارده',R.galv),

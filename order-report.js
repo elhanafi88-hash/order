@@ -43,7 +43,7 @@
     ready: 'Ready for delivery', part: 'Partly delivered', done: 'Delivered', hold: 'On hold', cancel: 'Cancelled' };
   function finEn(c) { return c.finishKey in FIN_EN ? FIN_EN[c.finishKey] : (/[\u0600-\u06FF]/.test(c.finish || '') ? '' : (c.finish || '')); }
   function stEn(r) { return ST_EN[r.st] || (/[\u0600-\u06FF]/.test(r.status || '') ? '' : (r.status || '')); }
-  function divEn(r) { return r.div === 'bracket' ? 'Bracket' : (r.div ? 'Steel' : '—'); }
+  function divEn(r) { return r.div === 'bracket' ? 'BRACKET' : (r.div ? 'Steel' : '—'); }
 
   /* orders for the switcher: open ones first, then by number */
   function orderList() {
@@ -226,7 +226,7 @@
       '<span id="or-msg" role="status" style="font-weight:700"></span>' +
       '<span class="hint">«ورقة متابعة يدوي»: خانات الإنتاج والجلفنة والتسليم بتتطبع فاضية تكتب فيها بالإيد، ورقم السيستم بيظهر صغير رمادي. شيل العلامة عشان تطبع تقرير بأرقام السيستم. موعد توريد الخامة تقدر تكتبه هنا وتحفظه في السيستم، أو تسيبه فاضي وتكتبه بالقلم.</span>' +
       '</div>' +
-      '<div id="or-sheet">' + (r ? sheetHTML(r, false, true) : '<p style="direction:rtl">الأوردر ده مش موجود أو السيستم لسه بيحمّل. اقفل النافذة وافتحها تاني من تفاصيل الأوردر.</p>') + '</div>' +
+      '<div id="or-sheet">' + (r ? sheetHTML(r, false, true) : '<p>Order not found. Close this window and open the report again from the order.</p>') + '</div>' +
       '</body></html>';
   }
 
@@ -243,7 +243,7 @@
     function render() {
       var a = app(), r = a ? a.report(cur) : null;
       $('or-pagecss').textContent = pageCSS(r);
-      $('or-sheet').innerHTML = r ? sheetHTML(r, $('or-short').checked, $('or-manual').checked) : '<p style="direction:rtl">الأوردر ده مش موجود.</p>';
+      $('or-sheet').innerHTML = r ? sheetHTML(r, $('or-short').checked, $('or-manual').checked) : '<p>Order not found.</p>';
       doc.title = 'Order Report ' + (r ? r.no : '');
       if (r && r.locked) say('🔒 الأوردر مقفول: تقدر تطبع، بس المواعيد مش هتتحفظ في السيستم.', false);
     }
