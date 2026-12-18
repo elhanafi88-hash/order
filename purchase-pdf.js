@@ -23,7 +23,9 @@
       return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c];
     });
   }
+  // Live data from the app (shared storage keeps no browser copy); the browser copy only as a fallback.
   function readData() {
+    try { if (window.MX_APP && window.MX_APP.data) return window.MX_APP.data() || {}; } catch (e) {}
     try { return JSON.parse(localStorage.getItem(STORE_KEY)) || {}; } catch (e) { return {}; }
   }
 
@@ -355,7 +357,7 @@
     }
   }
 
-  window.MX_PR_PDF = { build: buildHTML, collect: collect, open: openRequest, wire: wire, pdf: buildPdf };
+  window.MX_PR_PDF = { build: buildHTML, collect: collect, open: openRequest, wire: wire, pdf: buildPdf, logo: LOGO, footer: FOOTER };
   new MutationObserver(inject).observe(document.documentElement, { childList: true, subtree: true });
   if (document.readyState !== 'loading') inject(); else document.addEventListener('DOMContentLoaded', inject);
 })();
