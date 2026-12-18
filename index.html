@@ -4,7 +4,7 @@
 <script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-app-compat.js"></script>
 <script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-auth-compat.js"></script>
 <script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore-compat.js"></script>
-<script src="firebase-shim.js?v=20261218c"></script>
+<script src="firebase-shim.js?v=20261218d"></script>
 <style>
 .mx-scrim{position:fixed;inset:0;background:rgba(0,0,0,.45);display:flex;align-items:center;justify-content:center;z-index:9999;padding:16px}
 .mx-scrim[hidden]{display:none!important}
@@ -3558,9 +3558,17 @@ data:function(){return D},
 /* Used by order-report.js: one order with its computed quantities. null when the order is not found. */
 report:function(orderId){
   var x=V.by[orderId];if(!x)return null;var o=x.o;
+  /* dated entries per drawing: production, sent to galvanizing, back, delivered (same day added together) */
+  var ev={};
+  function add(kind,iid,date,q){q=n(q);if(!(q>0))return;var e=ev[iid]||(ev[iid]={prod:{},sent:{},ret:{},deliv:{}});e[kind][date||'']=(e[kind][date||'']||0)+q}
+  D.prod.forEach(function(r){if(r.orderId===orderId&&r.type!=='pack')(r.lines||[]).forEach(function(l){add('prod',l.itemId,r.date,l.qty)})});
+  D.galv.forEach(function(r){if(r.orderId!==orderId)return;(r.lines||[]).forEach(function(l){add('sent',l.itemId,r.date,l.qty)});
+    (r.returns||[]).forEach(function(y){(y.lines||[]).forEach(function(l){add('ret',l.itemId,y.date||r.date,l.qty)})})});
+  D.deliv.forEach(function(r){if(r.orderId===orderId)(r.lines||[]).forEach(function(l){add('deliv',l.itemId,r.date,l.qty)})});
+  function list(iid,kind){var m=(ev[iid]||{})[kind]||{};return Object.keys(m).sort().map(function(d){return {date:d,qty:m[d]}})}
   return {no:o.no||'',project:pj(o),title:o.title||'',site:o.site||'',client:clientOf(o),division:dName(o),owner:o.owner||'',pdoDate:o.pdoDate||'',due:o.due||'',
     status:ST[x.st]||x.st,locked:isLocked(o),est:x.closed?'':x.est,
-    st:x.st,div:divOf(o),rows:x.rows.map(function(c){return {id:c.it.id,name:c.it.name||'',finishKey:finOf(c.it),finish:finOf(c.it)==='tbc'?'':finLabel(finOf(c.it)),gv:c.gv,qty:c.qty,prod:c.prod,sent:c.sent,out:c.out,ret:c.ret,pack:c.pack,deliv:c.deliv,ready:c.ready,remain:c.remain}}),
+    st:x.st,div:divOf(o),rows:x.rows.map(function(c){return {ev:{prod:list(c.it.id,'prod'),sent:list(c.it.id,'sent'),ret:list(c.it.id,'ret'),deliv:list(c.it.id,'deliv')},id:c.it.id,name:c.it.name||'',finishKey:finOf(c.it),finish:finOf(c.it)==='tbc'?'':finLabel(finOf(c.it)),gv:c.gv,qty:c.qty,prod:c.prod,sent:c.sent,out:c.out,ret:c.ret,pack:c.pack,deliv:c.deliv,ready:c.ready,remain:c.remain}}),
     total:x.t,
     mats:D.mats.filter(function(m){return m.orderId===orderId}).map(function(m){return {id:m.id,code:m.code||'',name:m.name||'',unit:m.unit||'',item:m.itemId?itemName(orderId,m.itemId):'',required:n(m.required),received:n(m.received),short:Math.max(0,n(m.required)-n(m.received)),reqDate:m.reqDate||'',expected:m.expected||'',notes:m.notes||''}})};
 },
@@ -4102,8 +4110,8 @@ if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',
 })();
 </script>
 
-<script src="purchase-pdf.js?v=20261218c"></script>
-<script src="order-report.js?v=20261218c"></script>
-<script src="search-filter.js?v=20261218c"></script>
-<script src="tile-click.js?v=20261218c"></script>
+<script src="purchase-pdf.js?v=20261218d"></script>
+<script src="order-report.js?v=20261218d"></script>
+<script src="search-filter.js?v=20261218d"></script>
+<script src="tile-click.js?v=20261218d"></script>
 </body></html>
