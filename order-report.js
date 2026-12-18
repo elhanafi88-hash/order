@@ -57,8 +57,8 @@
   }
 
   function sys(v) { var t = num(v); return t ? '<div class="sys">' + t + '</div>' : ''; }
-  // A hand-filled progress box: two entry lines, each written as "qty · date"; the system figure sits small in the corner.
-  function dm(iso) { var p = String(iso || '').split('-'); return p.length === 3 ? p[2] + '/' + p[1] : ''; }
+  // (kept for other uses) small grey figure.
+  function dm(iso) { var m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(String(iso || '')); return m ? m[3] + '/' + m[2] : ''; }
   // A progress box: what the system has recorded, one line per date ("20 · 16/12"), then empty lines to write the next ones by hand.
   function slot2(list, qty) {
     list = list || [];
@@ -75,7 +75,7 @@
     if (manual) {
       // The galvanizing columns are always there to fill in; a row gets "—" only when its finish is set and is not galvanizing.
       anyGv = true;
-      // Follow-up copy: progress cells stay empty for handwriting; the system figure, if any, is a small grey note.
+      // Follow-up copy: each progress box lists the recorded entries (qty · date) and leaves lines to write the next ones.
       head = '<tr>' + th('#', '', '4%') + th('Drawing', 'الرسمة') + th('Finish', 'التشطيب', '9%') + th('Qty', 'المطلوب', '8%') +
         th('Produced', 'جهز / اتنتج', '11%') + (anyGv ? th('Sent Galv.', 'راح جلفنة', '11%') + th('Back', 'رجع', '10%') : '') +
         th('Delivered', 'اتسلّم', '11%') + th('Notes', 'ملاحظة', '15%') + '</tr>';
@@ -231,13 +231,13 @@
       '</style><style id="or-pagecss">' + pageCSS(r) + '</style></head><body>' +
       '<div class="tools">' +
       '<label>الأوردر: <select id="or-order">' + opts + '</select></label>' +
-      '<label title="الخانات بتتطبع فاضية تكتب فيها بالإيد، ورقم السيستم صغير رمادي"><input type="checkbox" id="or-manual" checked> ورقة متابعة يدوي</label>' +
+      '<label title="الأرقام المتسجلة بتتطبع بتاريخها، وتحتها سطور فاضية تكتب فيها الجديد"><input type="checkbox" id="or-manual" checked> ورقة متابعة يدوي</label>' +
       '<label><input type="checkbox" id="or-short"> الخامات الناقصة بس</label>' +
       '<button id="or-print">🖨️ طباعة / حفظ PDF</button>' +
       '<button id="or-save" class="sec" title="يحفظ المواعيد اللي كتبتها هنا كـ«وصول متوقع» للخامات في السيستم">💾 حفظ المواعيد في السيستم</button>' +
       '<button id="or-blank" class="sec" title="سطر فاضي في جدول الخامات تكتب فيه بالقلم">+ سطر فاضي</button>' +
       '<span id="or-msg" role="status" style="font-weight:700"></span>' +
-      '<span class="hint">«ورقة متابعة يدوي»: خانات الإنتاج والجلفنة والتسليم بتتطبع فاضية تكتب فيها بالإيد، ورقم السيستم بيظهر صغير رمادي. شيل العلامة عشان تطبع تقرير بأرقام السيستم. موعد توريد الخامة تقدر تكتبه هنا وتحفظه في السيستم، أو تسيبه فاضي وتكتبه بالقلم.</span>' +
+      '<span class="hint">«ورقة متابعة يدوي»: في خانات الإنتاج والجلفنة والتسليم بيتطبع اللي متسجل في السيستم بتاريخه (الكمية · التاريخ)، وتحته سطور فاضية تكتب فيها الجديد بنفس الطريقة. شيل العلامة عشان تطبع تقرير بأرقام السيستم. موعد توريد الخامة تقدر تكتبه هنا وتحفظه في السيستم، أو تسيبه فاضي وتكتبه بالقلم.</span>' +
       '</div>' +
       '<div id="or-sheet">' + (r ? sheetHTML(r, false, true) : '<p>Order not found. Close this window and open the report again from the order.</p>') + '</div>' +
       '</body></html>';
