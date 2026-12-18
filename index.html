@@ -1940,7 +1940,8 @@ function vReports(){
 var DR_AT='',DR_MAX=10;
 var OFFICE_PDF_X={};
 REPS.push(['daily','📊 تقرير اليوم للإدارة'],['weekly','📊 تقرير الأسبوع للإدارة']);
-function drEn(){try{return document.documentElement.lang==='en'}catch(e){return false}}
+/* reports that leave the system (WhatsApp text, CSV) are always in English */
+function drEn(){return true}
 function drL(ar,en){return drEn()?en:ar}
 function drDays(d){return drEn()?d+(d===1?' day':' days'):dys(d)}
 /* order list as of a date: movement records after that date are left out, and today() answers that date */
@@ -2121,7 +2122,7 @@ function vDaily(){
     return [h('h2',{class:'sec'},t+' ('+fq(drSum(gs))+' قطعة)'),tbl(['الأوردر','الرسمة','الكمية'],rs,520)];
   }
   function sec(t,list,head,fn,minw){return [h('h2',{class:'sec'},t+' ('+list.length+')'),list.length?tbl(head,list.map(fn),minw||760):h('div',{class:'small-t'},'مفيش.')]}
-  var pre=h('pre',{style:'white-space:pre-wrap;direction:rtl;font:inherit;font-size:13px;margin:8px 0 0;padding:10px;border:1px solid var(--line);border-radius:8px;max-width:520px','data-noi18n':''},dailyText(R));
+  var pre=h('pre',{'data-noi18n':'1',style:'white-space:pre-wrap;direction:ltr;text-align:left;font:inherit;font-size:13px;margin:8px 0 0;padding:10px;border:1px solid var(--line);border-radius:8px;max-width:520px','data-noi18n':''},dailyText(R));
   return [bar,dvb,note,tiles,
     mvSec(wk?'🏭 اتنتج في الأسبوع':'🏭 اتنتج النهارده',R.prod),
     mvSec(wk?'🔥 اتبعت للجلفنة في الأسبوع':'🔥 اتبعت للجلفنة النهارده',R.galv),
@@ -3559,7 +3560,7 @@ report:function(orderId){
   var x=V.by[orderId];if(!x)return null;var o=x.o;
   return {no:o.no||'',project:pj(o),title:o.title||'',site:o.site||'',client:clientOf(o),division:dName(o),owner:o.owner||'',pdoDate:o.pdoDate||'',due:o.due||'',
     status:ST[x.st]||x.st,locked:isLocked(o),est:x.closed?'':x.est,
-    rows:x.rows.map(function(c){return {id:c.it.id,name:c.it.name||'',finish:finOf(c.it)==='tbc'?'':finLabel(finOf(c.it)),gv:c.gv,qty:c.qty,prod:c.prod,sent:c.sent,out:c.out,ret:c.ret,pack:c.pack,deliv:c.deliv,ready:c.ready,remain:c.remain}}),
+    st:x.st,div:divOf(o),rows:x.rows.map(function(c){return {id:c.it.id,name:c.it.name||'',finishKey:finOf(c.it),finish:finOf(c.it)==='tbc'?'':finLabel(finOf(c.it)),gv:c.gv,qty:c.qty,prod:c.prod,sent:c.sent,out:c.out,ret:c.ret,pack:c.pack,deliv:c.deliv,ready:c.ready,remain:c.remain}}),
     total:x.t,
     mats:D.mats.filter(function(m){return m.orderId===orderId}).map(function(m){return {id:m.id,code:m.code||'',name:m.name||'',unit:m.unit||'',item:m.itemId?itemName(orderId,m.itemId):'',required:n(m.required),received:n(m.received),short:Math.max(0,n(m.required)-n(m.received)),reqDate:m.reqDate||'',expected:m.expected||'',notes:m.notes||''}})};
 },

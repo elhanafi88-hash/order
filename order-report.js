@@ -34,9 +34,16 @@
     var p = window.MX_PR_PDF || {};
     return { logo: p.logo || '', footer: p.footer || '' };
   }
+  // Printed reports are in English only.
   function th(en, ar, w) {
-    return '<th' + (w ? ' style="width:' + w + '"' : '') + '>' + en + '<small>' + ar + '</small></th>';
+    return '<th' + (w ? ' style="width:' + w + '"' : '') + '>' + en + '</th>';
   }
+  var FIN_EN = { galv: 'Galvanized', powder: 'Powder coat', epoxy: 'Epoxy', paint: 'Paint', none: 'No finish', tbc: '' };
+  var ST_EN = { new: 'New', prod: 'In production', galv: 'At galvanizing', back: 'Back from galvanizing', pack: 'Cleaning / packing / QC',
+    ready: 'Ready for delivery', part: 'Partly delivered', done: 'Delivered', hold: 'On hold', cancel: 'Cancelled' };
+  function finEn(c) { return c.finishKey in FIN_EN ? FIN_EN[c.finishKey] : (/[\u0600-\u06FF]/.test(c.finish || '') ? '' : (c.finish || '')); }
+  function stEn(r) { return ST_EN[r.st] || (/[\u0600-\u06FF]/.test(r.status || '') ? '' : (r.status || '')); }
+  function divEn(r) { return r.div === 'bracket' ? 'Bracket' : (r.div ? 'Steel' : '—'); }
 
   /* orders for the switcher: open ones first, then by number */
   function orderList() {
@@ -62,7 +69,7 @@
         th('Delivered', 'اتسلّم', '11%') + th('Notes', 'ملاحظة', '15%') + '</tr>';
       cols = anyGv ? 9 : 7;
       body = r.rows.map(function (c, i) {
-        return '<tr class="w"><td class="c">' + (i + 1) + '</td><td>' + esc(c.name) + '</td><td class="c">' + esc(c.finish) + '</td><td class="c b">' + num(c.qty) +
+        return '<tr class="w"><td class="c">' + (i + 1) + '</td><td>' + esc(c.name) + '</td><td class="c">' + esc(finEn(c)) + '</td><td class="c b">' + num(c.qty) +
           '</td><td class="c">' + sys(c.prod) + '</td>' + (c.gv || !c.finish ? '<td class="c">' + sys(c.sent) + '</td><td class="c">' + sys(c.ret) + '</td>' : '<td class="c na">—</td><td class="c na">—</td>') +
           '<td class="c">' + sys(c.deliv) + '</td><td></td></tr>';
       }).join('');
@@ -75,15 +82,15 @@
       var t = { qty: 0, prod: 0, out: 0, ret: 0, deliv: 0, ready: 0, remain: 0 };
       body = r.rows.map(function (c, i) {
         Object.keys(t).forEach(function (k) { if ((k !== 'out' && k !== 'ret') || c.gv) t[k] += Number(c[k]) || 0; });
-        return '<tr><td class="c">' + (i + 1) + '</td><td>' + esc(c.name) + '</td><td class="c">' + esc(c.finish) + '</td><td class="c b">' + num(c.qty) +
+        return '<tr><td class="c">' + (i + 1) + '</td><td>' + esc(c.name) + '</td><td class="c">' + esc(finEn(c)) + '</td><td class="c b">' + num(c.qty) +
           '</td><td class="c">' + num(c.prod) + '</td>' + (anyGv ? '<td class="c">' + (c.gv ? num(c.out) : '—') + '</td><td class="c">' + (c.gv ? num(c.ret) : '—') + '</td>' : '') +
           '<td class="c">' + num(c.deliv) + '</td><td class="c">' + num(c.ready) + '</td><td class="c b">' + (c.qty > 0 && c.remain <= 0 ? '✓' : num(c.remain)) + '</td></tr>';
       }).join('');
-      foot = '<tr class="tot"><td></td><td>Total — الإجمالي</td><td></td><td class="c">' + num(t.qty) + '</td><td class="c">' + num(t.prod) + '</td>' +
+      foot = '<tr class="tot"><td></td><td>Total</td><td></td><td class="c">' + num(t.qty) + '</td><td class="c">' + num(t.prod) + '</td>' +
         (anyGv ? '<td class="c">' + num(t.out) + '</td><td class="c">' + num(t.ret) + '</td>' : '') +
         '<td class="c">' + num(t.deliv) + '</td><td class="c">' + num(t.ready) + '</td><td class="c">' + (t.qty > 0 && t.remain <= 0 ? '✓' : num(t.remain)) + '</td></tr>';
     }
-    if (!r.rows.length) body = '<tr class="empty"><td colspan="' + cols + '">No drawings registered — مفيش رسومات متسجلة</td></tr>';
+    if (!r.rows.length) body = '<tr class="empty"><td colspan="' + cols + '">No drawings registered</td></tr>';
     return '<table class="t"><thead>' + head + '</thead><tbody>' + body + blank + foot + '</tbody></table>';
   }
 
@@ -100,14 +107,14 @@
     var notes = '<td class="nt" contenteditable data-was="' + esc((m.notes || '').trim()) + '">' + esc(m.notes) + '</td>';
     if (manual) {
       return '<tr class="w' + (sh > 0 ? '' : ' full') + '"><td class="c n">' + (i + 1) + '</td><td class="c">' + esc(m.code) + '</td>' + name +
-        '<td class="c">' + esc(m.unit) + '</td><td class="c b">' + num(m.required) + (sh > 0 ? '<div class="sub red">ناقص ' + num(sh) + '</div>' : '<div class="sub ok">✓ وصلت</div>') +
+        '<td class="c">' + esc(m.unit) + '</td><td class="c b">' + num(m.required) + (sh > 0 ? '<div class="sub red">Short ' + num(sh) + '</div>' : '<div class="sub ok">✓ Received</div>') +
         '</td>' + (sh > 0 ? dateCell(m.id, m.expected, ro) : '<td class="c na">—</td>') + '<td></td><td class="c">' + sys(m.received) + '</td>' + notes + '</tr>';
     }
     return '<tr' + (sh > 0 ? '' : ' class="full"') + '><td class="c n">' + (i + 1) + '</td><td class="c">' + esc(m.code) + '</td>' + name +
       '<td class="c">' + esc(m.unit) + '</td><td class="c">' + num(m.required) +
       '</td><td class="c">' + num(m.received) + '</td><td class="c b' + (sh > 0 ? ' red' : '') + '">' + (sh > 0 ? num(sh) : '✓') +
       '</td><td class="c">' + esc(m.reqDate ? fmtDate(m.reqDate) : '—') + '</td>' +
-      (sh > 0 ? dateCell(m.id, m.expected, ro) : '<td class="c ok">Received<small>وصلت</small></td>') + notes + '</tr>';
+      (sh > 0 ? dateCell(m.id, m.expected, ro) : '<td class="c ok">Received</td>') + notes + '</tr>';
   }
   function blankMatRow(manual) {
     if (manual) return '<tr class="blank w"><td class="c n"></td>' + new Array(9).join('<td contenteditable></td>') + '</tr>';
@@ -124,14 +131,14 @@
     var list = r.mats.filter(function (m) { return !shortOnly || Math.round(m.short * 100) > 0; });
     list.sort(function (a, b) { return (Math.round(a.short * 100) > 0 ? 0 : 1) - (Math.round(b.short * 100) > 0 ? 0 : 1); });
     var body = list.length ? list.map(function (m, i) { return matRow(m, i, r.locked, manual); }).join('') :
-      '<tr class="empty"><td colspan="' + cols + '">' + (r.mats.length ? 'All materials received — كل الخامات وصلت' : 'No materials registered — مفيش خامات متسجلة') + '</td></tr>';
+      '<tr class="empty"><td colspan="' + cols + '">' + (r.mats.length ? 'All materials received' : 'No materials registered') + '</td></tr>';
     if (manual) for (var k = 0; k < 3; k++) body += blankMatRow(true);
     return '<table class="t m"><thead>' + head + '</thead><tbody id="or-mats">' + body + '</tbody></table>';
   }
   function followLog() {
     var rows = '';
     for (var i = 0; i < 8; i++) rows += '<tr class="w"><td></td><td></td><td></td><td></td></tr>';
-    return '<h2>Follow-up log<small>سجل المتابعة</small></h2><table class="t log"><thead><tr>' + th('Date', 'التاريخ', '14%') + th('Drawing / Material', 'الرسمة / الخامة', '24%') +
+    return '<h2>Follow-up log</h2><table class="t log"><thead><tr>' + th('Date', 'التاريخ', '14%') + th('Drawing / Material', 'الرسمة / الخامة', '24%') +
       th('Update', 'اللي حصل') + th('By', 'مين', '14%') + '</tr></thead><tbody>' + rows + '</tbody></table>';
   }
 
@@ -140,26 +147,26 @@
     var shortN = r.mats.filter(function (m) { return Math.round(m.short * 100) > 0; }).length;
     var noDate = r.mats.filter(function (m) { return Math.round(m.short * 100) > 0 && !m.expected; }).length;
     return '<table class="pg"><tbody><tr><td>' + (img.logo ? '<img class="logo" src="' + img.logo + '" alt="METAPLEX">' : '<div class="logo-t">METAPLEX STEEL</div>') +
-      '<h1>' + (manual ? 'ORDER FOLLOW-UP SHEET<small>ورقة متابعة أوردر</small>' : 'ORDER REPORT<small>تقرير أوردر</small>') + '</h1>' +
+      '<h1>' + (manual ? 'ORDER FOLLOW-UP SHEET' : 'ORDER REPORT') + '</h1>' +
       '<div class="info">' +
-      '<b>Order No. <small>رقم الأوردر</small></b><span class="big">' + esc(r.no) + '</span>' +
-      '<b>Print date <small>تاريخ الطباعة</small></b><span>' + fmtDate(today()) + '</span>' +
-      '<b>Project <small>المشروع</small></b><span>' + esc(r.project || '—') + '</span>' +
-      '<b>Client <small>العميل</small></b><span>' + esc(r.client || '—') + '</span>' +
-      (r.title && r.title !== r.project ? '<b>Description <small>الوصف</small></b><span class="wide">' + esc(r.title) + '</span>' : '') +
-      '<b>PDO date <small>أمر الإنتاج</small></b><span>' + esc(r.pdoDate ? fmtDate(r.pdoDate) : '—') + '</span>' +
-      '<b>Required delivery <small>التسليم المطلوب</small></b><span class="b">' + esc(r.due ? fmtDate(r.due) : '') + (r.due ? '' : '<span class="fill"></span>') + '</span>' +
-      '<b>Division <small>القسم</small></b><span><bdi>' + esc(r.division || '—') + '</bdi>' + (r.owner ? ' · <bdi>' + esc(r.owner) + '</bdi>' : '') + '</span>' +
-      '<b>Status <small>الحالة</small></b><span>' + esc(r.status) + (r.locked ? ' 🔒' : '') + '</span>' +
+      '<b>Order No. </b><span class="big">' + esc(r.no) + '</span>' +
+      '<b>Print date </b><span>' + fmtDate(today()) + '</span>' +
+      '<b>Project </b><span>' + esc(r.project || '—') + '</span>' +
+      '<b>Client </b><span>' + esc(r.client || '—') + '</span>' +
+      (r.title && r.title !== r.project ? '<b>Description </b><span class="wide">' + esc(r.title) + '</span>' : '') +
+      '<b>PDO date </b><span>' + esc(r.pdoDate ? fmtDate(r.pdoDate) : '—') + '</span>' +
+      '<b>Required delivery </b><span class="b">' + esc(r.due ? fmtDate(r.due) : '') + (r.due ? '' : '<span class="fill"></span>') + '</span>' +
+      '<b>Division </b><span><bdi>' + esc(divEn(r)) + '</bdi>' + (r.owner ? ' · <bdi>' + esc(r.owner) + '</bdi>' : '') + '</span>' +
+      '<b>Status </b><span>' + esc(stEn(r)) + (r.locked ? ' 🔒' : '') + '</span>' +
       '</div>' +
-      (manual ? '<div class="key"><span class="sys">6</span> رقم السيستم وقت الطباعة — Figure in the system when printed. الخانات الفاضية تتكتب بالإيد — write in the blank boxes.</div>' : '') +
-      '<h2>Drawings &amp; Quantities<small>الرسومات والكميات</small></h2>' + itemsTable(r, manual) +
-      '<h2>Materials<small>الخامات</small>' +
-      (shortN ? '<span class="tag"><bdi>Short ' + shortN + (noDate ? ' · No date ' + noDate : '') + '</bdi> <bdi dir="rtl">ناقص ' + shortN + (noDate ? ' · من غير موعد ' + noDate : '') + '</bdi></span>' : '') + '</h2>' +
+      (manual ? '<div class="key"><span class="sys">6</span> Figure in the system when printed. Write the updates in the blank boxes.</div>' : '') +
+      '<h2>Drawings &amp; Quantities</h2>' + itemsTable(r, manual) +
+      '<h2>Materials' +
+      (shortN ? '<span class="tag"><bdi>Short ' + shortN + (noDate ? ' · No date ' + noDate : '') + '</bdi></span>' : '') + '</h2>' +
       matsTable(r, shortOnly, manual) +
       '<div class="end">' + (manual ? followLog() :
-        '<div class="notes"><b>Production notes <small>ملاحظات الإنتاج</small></b><div class="ln" contenteditable></div><div class="ln" contenteditable></div><div class="ln" contenteditable></div></div>') +
-      '<div class="sig"><div>Production <small>الإنتاج</small><span></span></div><div>Store <small>المخزن</small><span></span></div><div>Approved by <small>الاعتماد</small><span></span></div></div></div>' +
+        '<div class="notes"><b>Production notes </b><div class="ln" contenteditable></div><div class="ln" contenteditable></div><div class="ln" contenteditable></div></div>') +
+      '<div class="sig"><div>Production <span></span></div><div>Store <span></span></div><div>Approved by <span></span></div></div></div>' +
       '</td></tr></tbody><tfoot><tr><td><div class="fsp"></div></td></tr></tfoot></table>' +
       (img.footer ? '<img class="foot" src="' + img.footer + '" alt="">' : '');
   }
