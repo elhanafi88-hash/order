@@ -57,23 +57,35 @@
   }
 
   function sys(v) { var t = num(v); return t ? '<div class="sys">' + t + '</div>' : ''; }
+  // (kept for other uses) small grey figure.
+  function dm(iso) { var m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(String(iso || '')); return m ? m[3] + '/' + m[2] : ''; }
+  // A progress box: what the system has recorded, one line per date ("20 · 16/12"), then empty lines to write the next ones by hand.
+  function slot2(list, qty) {
+    list = list || [];
+    var got = list.reduce(function (s, e) { return s + (Number(e.qty) || 0); }, 0);
+    var done = qty > 0 && got >= qty;
+    var blanks = done ? Math.max(0, 2 - list.length) : Math.max(1, 2 - list.length);
+    var lines = list.map(function (e, i) { return '<div class="sl rec">' + num(e.qty) + (e.date ? ' · ' + dm(e.date) : '') + (done && i === list.length - 1 ? ' <span class="ok">✓</span>' : '') + '</div>'; });
+    for (var i = 0; i < blanks; i++) lines.push('<div class="sl"></div>');
+    return '<td class="e2' + (done ? ' done' : '') + '">' + lines.join('') + '</td>';
+  }
   function itemsTable(r, manual) {
     var anyGv = r.rows.some(function (c) { return c.gv; });
     var head, cols, body, foot = '', blank = '';
     if (manual) {
       // The galvanizing columns are always there to fill in; a row gets "—" only when its finish is set and is not galvanizing.
       anyGv = true;
-      // Follow-up copy: progress cells stay empty for handwriting; the system figure, if any, is a small grey note.
+      // Follow-up copy: each progress box lists the recorded entries (qty · date) and leaves lines to write the next ones.
       head = '<tr>' + th('#', '', '4%') + th('Drawing', 'الرسمة') + th('Finish', 'التشطيب', '9%') + th('Qty', 'المطلوب', '8%') +
         th('Produced', 'جهز / اتنتج', '11%') + (anyGv ? th('Sent Galv.', 'راح جلفنة', '11%') + th('Back', 'رجع', '10%') : '') +
         th('Delivered', 'اتسلّم', '11%') + th('Notes', 'ملاحظة', '15%') + '</tr>';
       cols = anyGv ? 9 : 7;
       body = r.rows.map(function (c, i) {
         return '<tr class="w"><td class="c">' + (i + 1) + '</td><td>' + esc(c.name) + '</td><td class="c">' + esc(finEn(c)) + '</td><td class="c b">' + num(c.qty) +
-          '</td><td class="c">' + sys(c.prod) + '</td>' + (c.gv || !c.finish ? '<td class="c">' + sys(c.sent) + '</td><td class="c">' + sys(c.ret) + '</td>' : '<td class="c na">—</td><td class="c na">—</td>') +
-          '<td class="c">' + sys(c.deliv) + '</td><td></td></tr>';
+          '</td>' + slot2(c.ev && c.ev.prod, c.qty) + (c.gv || !c.finish ? slot2(c.ev && c.ev.sent, c.qty) + slot2(c.ev && c.ev.ret, c.qty) : '<td class="c na">—</td><td class="c na">—</td>') +
+          slot2(c.ev && c.ev.deliv, c.qty) + '<td></td></tr>';
       }).join('');
-      for (var k = 0; k < 3; k++) blank += '<tr class="w blank">' + new Array(cols + 1).join('<td></td>') + '</tr>';
+      for (var k = 0; k < 3; k++) blank += '<tr class="w blank">' + new Array(5).join('<td></td>') + new Array(5).join(slot2([], 1)) + '<td></td></tr>';
     } else {
       head = '<tr>' + th('#', '', '4%') + th('Drawing', 'الرسمة') + th('Finish', 'التشطيب', '10%') + th('Order Qty', 'المطلوب', '8%') +
         th('Produced', 'اتنتج', '8%') + (anyGv ? th('At Galv.', 'عند الجلفنة', '8%') + th('Back', 'راجع', '7%') : '') +
@@ -159,7 +171,7 @@
       '<b>Division </b><span><bdi>' + esc(divEn(r)) + '</bdi>' + (r.owner ? ' · <bdi>' + esc(r.owner) + '</bdi>' : '') + '</span>' +
       '<b>Status </b><span>' + esc(stEn(r)) + (r.locked ? ' 🔒' : '') + '</span>' +
       '</div>' +
-      (manual ? '<div class="key"><span class="sys">6</span> Figure in the system when printed. Write the updates in the blank boxes.</div>' : '') +
+      (manual ? '<div class="key">Each box shows what is recorded in the system as <b>qty · date</b>. Write new updates on the empty lines the same way (e.g. 8 · 9/12). No room left: continue in the Follow-up log.</div>' : '') +
       '<h2>Drawings &amp; Quantities</h2>' + itemsTable(r, manual) +
       '<h2>Materials' +
       (shortN ? '<span class="tag"><bdi>Short ' + shortN + (noDate ? ' · No date ' + noDate : '') + '</bdi></span>' : '') + '</h2>' +
@@ -201,6 +213,7 @@
       '.pv{display:none}.dtc .pv:only-child{display:block;min-height:16px}.nt{min-width:70px}' +
       '.sys{font-size:9px;color:#888;font-weight:400;line-height:1;text-align:left}.na{color:#bbb}.fill{display:inline-block;min-width:110px;border-bottom:1px dotted #555;height:14px}' +
       '.key{font-size:10.5px;color:#555;margin:6px 0 0}.key .sys{display:inline-block;border:1px solid #ccc;padding:1px 4px;margin-inline-end:4px}' +
+      '.t tr.w td.e2{height:12mm;padding:0 3px;vertical-align:top}.e2 .sl{height:6mm;line-height:6mm;font-size:11.5px;text-align:center}.e2 .sl+.sl{border-top:1px dotted #9AA0AA}.e2 .rec{font-weight:700;color:#111}' +
       '.t tr.w td{height:9mm}.t.log td{height:9mm}h2{break-after:avoid}.end{break-inside:avoid}' +
       '.notes{margin-top:14px;font-size:12.5px}.notes .ln{border-bottom:1px dotted #777;min-height:24px;padding:4px 2px}' +
       '.sig{display:flex;justify-content:space-between;gap:20px;margin-top:26px;font-size:12.5px}.sig div{flex:1}.sig small{display:inline;margin-inline-start:4px;color:#555}' +
@@ -218,13 +231,13 @@
       '</style><style id="or-pagecss">' + pageCSS(r) + '</style></head><body>' +
       '<div class="tools">' +
       '<label>الأوردر: <select id="or-order">' + opts + '</select></label>' +
-      '<label title="الخانات بتتطبع فاضية تكتب فيها بالإيد، ورقم السيستم صغير رمادي"><input type="checkbox" id="or-manual" checked> ورقة متابعة يدوي</label>' +
+      '<label title="الأرقام المتسجلة بتتطبع بتاريخها، وتحتها سطور فاضية تكتب فيها الجديد"><input type="checkbox" id="or-manual" checked> ورقة متابعة يدوي</label>' +
       '<label><input type="checkbox" id="or-short"> الخامات الناقصة بس</label>' +
       '<button id="or-print">🖨️ طباعة / حفظ PDF</button>' +
       '<button id="or-save" class="sec" title="يحفظ المواعيد اللي كتبتها هنا كـ«وصول متوقع» للخامات في السيستم">💾 حفظ المواعيد في السيستم</button>' +
       '<button id="or-blank" class="sec" title="سطر فاضي في جدول الخامات تكتب فيه بالقلم">+ سطر فاضي</button>' +
       '<span id="or-msg" role="status" style="font-weight:700"></span>' +
-      '<span class="hint">«ورقة متابعة يدوي»: خانات الإنتاج والجلفنة والتسليم بتتطبع فاضية تكتب فيها بالإيد، ورقم السيستم بيظهر صغير رمادي. شيل العلامة عشان تطبع تقرير بأرقام السيستم. موعد توريد الخامة تقدر تكتبه هنا وتحفظه في السيستم، أو تسيبه فاضي وتكتبه بالقلم.</span>' +
+      '<span class="hint">«ورقة متابعة يدوي»: في خانات الإنتاج والجلفنة والتسليم بيتطبع اللي متسجل في السيستم بتاريخه (الكمية · التاريخ)، وتحته سطور فاضية تكتب فيها الجديد بنفس الطريقة. شيل العلامة عشان تطبع تقرير بأرقام السيستم. موعد توريد الخامة تقدر تكتبه هنا وتحفظه في السيستم، أو تسيبه فاضي وتكتبه بالقلم.</span>' +
       '</div>' +
       '<div id="or-sheet">' + (r ? sheetHTML(r, false, true) : '<p>Order not found. Close this window and open the report again from the order.</p>') + '</div>' +
       '</body></html>';
