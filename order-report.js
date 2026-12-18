@@ -54,14 +54,16 @@
     var anyGv = r.rows.some(function (c) { return c.gv; });
     var head, cols, body, foot = '', blank = '';
     if (manual) {
+      // The galvanizing columns are always there to fill in; a row gets "—" only when its finish is set and is not galvanizing.
+      anyGv = true;
       // Follow-up copy: progress cells stay empty for handwriting; the system figure, if any, is a small grey note.
       head = '<tr>' + th('#', '', '4%') + th('Drawing', 'الرسمة') + th('Finish', 'التشطيب', '9%') + th('Qty', 'المطلوب', '8%') +
-        th('Produced', 'اتنتج', '11%') + (anyGv ? th('Sent Galv.', 'راح جلفنة', '11%') + th('Back', 'رجع', '10%') : '') +
+        th('Produced', 'جهز / اتنتج', '11%') + (anyGv ? th('Sent Galv.', 'راح جلفنة', '11%') + th('Back', 'رجع', '10%') : '') +
         th('Delivered', 'اتسلّم', '11%') + th('Notes', 'ملاحظة', '15%') + '</tr>';
       cols = anyGv ? 9 : 7;
       body = r.rows.map(function (c, i) {
         return '<tr class="w"><td class="c">' + (i + 1) + '</td><td>' + esc(c.name) + '</td><td class="c">' + esc(c.finish) + '</td><td class="c b">' + num(c.qty) +
-          '</td><td class="c">' + sys(c.prod) + '</td>' + (anyGv ? (c.gv ? '<td class="c">' + sys(c.sent) + '</td><td class="c">' + sys(c.ret) + '</td>' : '<td class="c na">—</td><td class="c na">—</td>') : '') +
+          '</td><td class="c">' + sys(c.prod) + '</td>' + (c.gv || !c.finish ? '<td class="c">' + sys(c.sent) + '</td><td class="c">' + sys(c.ret) + '</td>' : '<td class="c na">—</td><td class="c na">—</td>') +
           '<td class="c">' + sys(c.deliv) + '</td><td></td></tr>';
       }).join('');
       for (var k = 0; k < 3; k++) blank += '<tr class="w blank">' + new Array(cols + 1).join('<td></td>') + '</tr>';
@@ -88,7 +90,7 @@
   function dateCell(id, val, ro) {
     var ok = /^\d{4}-\d{2}-\d{2}$/.test(val || '');
     if (!ok && !ro) return '<td class="c dtc"><input type="date" class="dt" data-id="' + esc(id) + '" data-was="" value="">' +
-      '<span class="pv">' + esc(val || '') + '</span>' + (val ? '<div class="sub">' + esc(val) + '</div>' : '') + '</td>';
+      '<span class="pv">' + esc(val || '') + '</span></td>';
     return '<td class="c dtc">' + (ro ? '' : '<input type="date" class="dt" data-id="' + esc(id) + '" data-was="' + esc(val) + '" value="' + esc(val) + '">') +
       '<span class="pv">' + esc(val ? fmtDate(val) : '') + '</span></td>';
   }
@@ -108,8 +110,9 @@
       (sh > 0 ? dateCell(m.id, m.expected, ro) : '<td class="c ok">Received<small>وصلت</small></td>') + notes + '</tr>';
   }
   function blankMatRow(manual) {
-    var n = manual ? 8 : 10;
-    return '<tr class="blank' + (manual ? ' w' : '') + '"><td class="c n"></td>' + new Array(n).join('<td contenteditable></td>') + '</tr>';
+    if (manual) return '<tr class="blank w"><td class="c n"></td>' + new Array(9).join('<td contenteditable></td>') + '</tr>';
+    return '<tr class="blank"><td class="c n"></td><td class="c" contenteditable></td><td contenteditable></td><td class="c" contenteditable></td><td class="c" contenteditable></td>' +
+      '<td class="c" contenteditable></td><td class="c" contenteditable></td><td class="c" contenteditable></td><td class="c dtc"><span class="pv"></span></td><td class="nt" contenteditable></td></tr>';
   }
   function matsTable(r, shortOnly, manual) {
     var head = manual ?
@@ -161,7 +164,7 @@
       (img.footer ? '<img class="foot" src="' + img.footer + '" alt="">' : '');
   }
   function pageCSS(r) {
-    var no = r ? String(r.no).replace(/["\\\n]/g, '') : '';
+    var no = r ? String(r.no).replace(/[^\w\u0600-\u06FF .\/-]/g, '') : '';
     return '@page{@top-right{content:"Order ' + no + ' · Page " counter(page) " / " counter(pages);font:9px Arial;color:#555}}';
   }
 
@@ -228,7 +231,7 @@
     function inputs() { return [].slice.call(doc.querySelectorAll('.dt')); }
     function changed() { return inputs().filter(function (i) { return i.value !== i.getAttribute('data-was'); }); }
     function renumber() {
-      [].forEach.call(doc.querySelectorAll('#or-mats tr'), function (tr, i) { var c = tr.querySelector('.n'); if (c) c.textContent = i + 1; });
+      [].forEach.call(doc.querySelectorAll('#or-mats tr:not(.blank)'), function (tr, i) { var c = tr.querySelector('.n'); if (c) c.textContent = i + 1; });
     }
     function render() {
       var a = app(), r = a ? a.report(cur) : null;
