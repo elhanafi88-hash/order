@@ -69,6 +69,30 @@
     for (var i = 0; i < blanks; i++) lines.push('<div class="sl"></div>');
     return '<td class="e2' + (done ? ' done' : '') + '">' + lines.join('') + '</td>';
   }
+  // "Left" box: what is still to deliver (Qty − Delivered), big and bold; ✓ when all is delivered.
+  function leftCell(c) {
+    if (!c) return '<td class="lf"></td>';
+    var q = Number(c.qty) || 0, left = Math.max(0, Number(c.remain) || 0);
+    return '<td class="c lf' + (q > 0 && left <= 0 ? ' done' : '') + '">' + (q > 0 && left <= 0 ? '<span class="ok">✓</span>' : num(left)) + '</td>';
+  }
+  // "Delivery date" box: the open planned batches (qty still to come · date, LATE when the date passed), then the rest with no date
+  // ("6 · ____": write its date by hand, or type it here and save it to the system), then an empty line to split or re-date.
+  function planCell(c, ro) {
+    if (!c) return slot2([], 1);
+    var q = Number(c.qty) || 0, left = Math.max(0, Number(c.remain) || 0);
+    if (q > 0 && left <= 0) return '<td class="e2 done"><div class="sl na">—</div></td>';
+    var lines = (c.plan || []).map(function (b) {
+      return '<div class="sl rec' + (b.late ? ' late' : '') + '">' + num(b.qty) + ' · ' + (dm(b.date) || '____') + (b.late ? ' <span class="lt">LATE</span>' : '') + '</div>';
+    });
+    var un = Math.round((Number(c.unplanned) || 0) * 100) / 100;
+    if (un > 0) lines.push(ro ? '<div class="sl un"><b>' + num(un) + '</b> · <span class="dl0"></span></div>' :
+      '<div class="sl un"><b class="pv pq-pv">' + num(un) + '</b><input type="number" class="pq" min="1" max="' + un + '" step="1" value="' + un + '" data-max="' + un + '" data-item="' + esc(c.id) + '" aria-label="الكمية">' +
+      ' · <input type="date" class="pdt" data-item="' + esc(c.id) + '" aria-label="ميعاد تسليمها"><span class="pv dl"></span></div>');
+    var blanks = Math.max(un > 0 ? 0 : 1, 2 - lines.length);
+    if (un > 0 && lines.length < 3) blanks = Math.max(blanks, 1);
+    for (var i = 0; i < blanks; i++) lines.push('<div class="sl"></div>');
+    return '<td class="e2 pl">' + lines.join('') + '</td>';
+  }
   function itemsTable(r, manual) {
     var anyGv = r.rows.some(function (c) { return c.gv; });
     var head, cols, body, foot = '', blank = '';
@@ -76,16 +100,16 @@
       // The galvanizing columns are always there to fill in; a row gets "—" only when its finish is set and is not galvanizing.
       anyGv = true;
       // Follow-up copy: each progress box lists the recorded entries (qty · date) and leaves lines to write the next ones.
-      head = '<tr>' + th('#', '', '4%') + th('Drawing', 'الرسمة') + th('Finish', 'التشطيب', '9%') + th('Qty', 'المطلوب', '8%') +
-        th('Produced', 'جهز / اتنتج', '11%') + (anyGv ? th('Sent Galv.', 'راح جلفنة', '11%') + th('Back', 'رجع', '10%') : '') +
-        th('Delivered', 'اتسلّم', '11%') + th('Notes', 'ملاحظة', '15%') + '</tr>';
-      cols = anyGv ? 9 : 7;
+      head = '<tr>' + th('#', '', '3.5%') + th('Drawing', 'الرسمة') + th('Finish', 'التشطيب', '8%') + th('Qty', 'المطلوب', '5.5%') +
+        th('Produced', 'جهز / اتنتج', '10%') + (anyGv ? th('Sent Galv.', 'راح جلفنة', '10%') + th('Back', 'رجع', '9%') : '') +
+        th('Delivered', 'اتسلّم', '10%') + th('Left', 'باقي', '6%') + th('Delivery date', 'ميعاد تسليم الباقي', '13%') + th('Notes', 'ملاحظة', '7%') + '</tr>';
+      cols = anyGv ? 11 : 9;
       body = r.rows.map(function (c, i) {
         return '<tr class="w"><td class="c">' + (i + 1) + '</td><td>' + esc(c.name) + '</td><td class="c">' + esc(finEn(c)) + '</td><td class="c b">' + num(c.qty) +
           '</td>' + slot2(c.ev && c.ev.prod, c.qty) + (c.gv || !c.finish ? slot2(c.ev && c.ev.sent, c.qty) + slot2(c.ev && c.ev.ret, c.qty) : '<td class="c na">—</td><td class="c na">—</td>') +
-          slot2(c.ev && c.ev.deliv, c.qty) + '<td></td></tr>';
+          slot2(c.ev && c.ev.deliv, c.qty) + leftCell(c) + planCell(c, r.locked) + '<td></td></tr>';
       }).join('');
-      for (var k = 0; k < 3; k++) blank += '<tr class="w blank">' + new Array(5).join('<td></td>') + new Array(5).join(slot2([], 1)) + '<td></td></tr>';
+      for (var k = 0; k < 3; k++) blank += '<tr class="w blank">' + new Array(5).join('<td></td>') + new Array(5).join(slot2([], 1)) + leftCell(null) + planCell(null) + '<td></td></tr>';
     } else {
       head = '<tr>' + th('#', '', '4%') + th('Drawing', 'الرسمة') + th('Finish', 'التشطيب', '10%') + th('Order Qty', 'المطلوب', '8%') +
         th('Produced', 'اتنتج', '8%') + (anyGv ? th('At Galv.', 'عند الجلفنة', '8%') + th('Back', 'راجع', '7%') : '') +
@@ -171,7 +195,7 @@
       '<b>Division </b><span><bdi>' + esc(divEn(r)) + '</bdi>' + (r.owner ? ' · <bdi>' + esc(r.owner) + '</bdi>' : '') + '</span>' +
       '<b>Status </b><span>' + esc(stEn(r)) + (r.locked ? ' 🔒' : '') + '</span>' +
       '</div>' +
-      (manual ? '<div class="key">Each box shows what is recorded in the system as <b>qty · date</b>. Write new updates on the empty lines the same way (e.g. 8 · 9/12). No room left: continue in the Follow-up log.</div>' : '') +
+      (manual ? '<div class="key">Each box shows what is recorded in the system as <b>qty · date</b>. Write new updates on the empty lines the same way (e.g. 8 · 9/12). No room left: continue in the Follow-up log. <b>Left</b> = Qty − Delivered. <b>Delivery date</b> = when the rest goes to site: <b>6 · 25/12</b> is planned, <b>6 · ____</b> has no date yet — write it (to split: 4 · 25/12 and 2 · 30/12 on the next line).</div>' : '') +
       '<h2>Drawings &amp; Quantities</h2>' + itemsTable(r, manual) +
       '<h2>Materials' +
       (shortN ? '<span class="tag"><bdi>Short ' + shortN + (noDate ? ' · No date ' + noDate : '') + '</bdi></span>' : '') + '</h2>' +
@@ -213,6 +237,9 @@
       '.pv{display:none}.dtc .pv:only-child{display:block;min-height:16px}.nt{min-width:70px}' +
       '.sys{font-size:9px;color:#888;font-weight:400;line-height:1;text-align:left}.na{color:#bbb}.fill{display:inline-block;min-width:110px;border-bottom:1px dotted #555;height:14px}' +
       '.key{font-size:10.5px;color:#555;margin:6px 0 0}.key .sys{display:inline-block;border:1px solid #ccc;padding:1px 4px;margin-inline-end:4px}' +
+      '.t td.lf{font-size:16px;font-weight:700;background:#E9EDF3;-webkit-print-color-adjust:exact;print-color-adjust:exact}.t td.lf.done{font-size:13px}' +
+      '.e2 .rec.late{color:#B00020}.e2 .lt{font-size:8.5px;font-weight:700;border:1px solid #B00020;border-radius:3px;padding:0 2px;vertical-align:1px}.e2 .dl0{display:inline-block;width:38px;border-bottom:1px solid #555;height:4mm;vertical-align:-1mm}' +
+      '.e2 .un{white-space:nowrap}.e2 .un .pq-pv{display:none}.pq{width:34px;font-size:11px;padding:1px}.pdt{width:96px;font-size:10.5px;padding:1px}.pdt.ch,.pq.ch{background:#FFF3C4}.e2 .un .pv.dl:not(:empty){display:inline;font-weight:700}' +
       '.t tr.w td.e2{height:12mm;padding:0 3px;vertical-align:top}.e2 .sl{height:6mm;line-height:6mm;font-size:11.5px;text-align:center}.e2 .sl+.sl{border-top:1px dotted #9AA0AA}.e2 .rec{font-weight:700;color:#111}' +
       '.t tr.w td{height:9mm}.t.log td{height:9mm}h2{break-after:avoid}.end{break-inside:avoid}' +
       '.notes{margin-top:14px;font-size:12.5px}.notes .ln{border-bottom:1px dotted #777;min-height:24px;padding:4px 2px}' +
@@ -227,6 +254,7 @@
       '[contenteditable]:focus{outline:2px solid #E8C98A}' +
       '@media print{.tools{display:none}body{padding:0}.fsp{height:42mm}[contenteditable]{outline:none}' +
       '.dt{display:none}.pv{display:block;min-height:16px}.pv:empty{border-bottom:1px dotted #555;margin:0 4px}' +
+      '.pq,.pdt{display:none}.e2 .un .pv.dl:empty{display:inline-block;width:38px;border-bottom:1px solid #555;height:4mm;vertical-align:-1mm}.e2 .un .pq-pv{display:inline}.e2 .un .pv.dl{display:inline;min-height:0;margin:0}' +
       '.t th{-webkit-print-color-adjust:exact;print-color-adjust:exact}.t tbody tr:nth-child(even),.t tr.tot td{-webkit-print-color-adjust:exact;print-color-adjust:exact}}' +
       '</style><style id="or-pagecss">' + pageCSS(r) + '</style></head><body>' +
       '<div class="tools">' +
@@ -234,10 +262,10 @@
       '<label title="الأرقام المتسجلة بتتطبع بتاريخها، وتحتها سطور فاضية تكتب فيها الجديد"><input type="checkbox" id="or-manual" checked> ورقة متابعة يدوي</label>' +
       '<label><input type="checkbox" id="or-short"> الخامات الناقصة بس</label>' +
       '<button id="or-print">🖨️ طباعة / حفظ PDF</button>' +
-      '<button id="or-save" class="sec" title="يحفظ المواعيد اللي كتبتها هنا كـ«وصول متوقع» للخامات في السيستم">💾 حفظ المواعيد في السيستم</button>' +
+      '<button id="or-save" class="sec" title="يحفظ مواعيد توريد الخامات، ومواعيد تسليم الباقي كدفعات تسليم للرسمة">💾 حفظ المواعيد في السيستم</button>' +
       '<button id="or-blank" class="sec" title="سطر فاضي في جدول الخامات تكتب فيه بالقلم">+ سطر فاضي</button>' +
       '<span id="or-msg" role="status" style="font-weight:700"></span>' +
-      '<span class="hint">«ورقة متابعة يدوي»: في خانات الإنتاج والجلفنة والتسليم بيتطبع اللي متسجل في السيستم بتاريخه (الكمية · التاريخ)، وتحته سطور فاضية تكتب فيها الجديد بنفس الطريقة. شيل العلامة عشان تطبع تقرير بأرقام السيستم. موعد توريد الخامة تقدر تكتبه هنا وتحفظه في السيستم، أو تسيبه فاضي وتكتبه بالقلم.</span>' +
+      '<span class="hint">«ورقة متابعة يدوي»: في خانات الإنتاج والجلفنة والتسليم بيتطبع اللي متسجل في السيستم بتاريخه (الكمية · التاريخ)، وتحته سطور فاضية تكتب فيها الجديد بنفس الطريقة. شيل العلامة عشان تطبع تقرير بأرقام السيستم. موعد توريد الخامة وميعاد تسليم الباقي من كل رسمة (خانة Delivery date) تقدر تكتبهم هنا وتحفظهم في السيستم، أو تسيبهم فاضيين وتكتبهم بالقلم.</span>' +
       '</div>' +
       '<div id="or-sheet">' + (r ? sheetHTML(r, false, true) : '<p>Order not found. Close this window and open the report again from the order.</p>') + '</div>' +
       '</body></html>';
@@ -250,6 +278,13 @@
     function say(t, ok) { var m = $('or-msg'); m.textContent = t; m.style.color = ok ? '#1F7A3A' : '#B00020'; }
     function inputs() { return [].slice.call(doc.querySelectorAll('.dt')); }
     function changed() { return inputs().filter(function (i) { return i.value !== i.getAttribute('data-was'); }); }
+    // delivery dates typed for the undated rest of a drawing (qty · date), saved as delivery batches
+    function plans() {
+      return [].slice.call(doc.querySelectorAll('.pdt')).filter(function (d) { return d.value; }).map(function (d) {
+        var q = d.parentNode.querySelector('.pq');
+        return { itemId: d.getAttribute('data-item'), qty: Number(q && q.value) || 0, date: d.value, max: Number(q && q.getAttribute('data-max')) || 0 };
+      });
+    }
     function renumber() {
       [].forEach.call(doc.querySelectorAll('#or-mats tr:not(.blank)'), function (tr, i) { var c = tr.querySelector('.n'); if (c) c.textContent = i + 1; });
     }
@@ -264,6 +299,7 @@
       return [].some.call(doc.querySelectorAll('#or-sheet [contenteditable]'), function (e) { return e.textContent.trim() && e.textContent.trim() !== (e.getAttribute('data-was') || ''); });
     }
     function confirmLose() {
+      if (plans().length) return win.confirm('فيه مواعيد تسليم كتبتها وما اتحفظتش في السيستم. تكمل من غير حفظ؟');
       if (!changed().length && typed()) return win.confirm('الملاحظات اللي كتبتها في التقرير مش بتتحفظ في السيستم وهتتمسح لو غيّرت العرض. تكمل؟');
       return !changed().length || win.confirm('فيه مواعيد كتبتها وما اتحفظتش في السيستم. تكمل من غير حفظ؟');
     }
@@ -273,6 +309,15 @@
       var pv = t.parentNode.querySelector('.pv');
       if (pv) pv.textContent = t.value ? fmtDate(t.value) : '';
       t.classList.toggle('ch', t.value !== t.getAttribute('data-was'));
+      say('', true);
+    });
+    doc.addEventListener('input', function (e) {
+      var t = e.target, row = t.parentNode;
+      if (!t.classList || !(t.classList.contains('pdt') || t.classList.contains('pq'))) return;
+      var d = row.querySelector('.pdt'), q = row.querySelector('.pq');
+      row.querySelector('.dl').textContent = d.value ? dm(d.value) : '';
+      row.querySelector('.pq-pv').textContent = num(q.value);
+      d.classList.toggle('ch', !!d.value); q.classList.toggle('ch', String(q.value) !== q.getAttribute('data-max'));
       say('', true);
     });
     $('or-order').onchange = function () {
@@ -288,7 +333,7 @@
       render();
     };
     $('or-print').onclick = function () {
-      if (changed().length) say('تنبيه: فيه مواعيد ما اتحفظتش في السيستم (هتتطبع عادي).', false);
+      if (changed().length || plans().length) say('تنبيه: فيه مواعيد ما اتحفظتش في السيستم (هتتطبع عادي).', false);
       win.focus(); win.print();
     };
     $('or-blank').onclick = function () {
@@ -299,22 +344,28 @@
     $('or-save').onclick = function () {
       var a = app(), btn = this;
       if (!win.opener || win.opener.closed) { say('صفحة السيستم اتقفلت أو اتحدّثت. افتح التقرير تاني من تفاصيل الأوردر عشان تحفظ.', false); return; }
-      if (!a || !a.setMatDates) { say('السيستم مقفول أو لسه بيحمّل. افتح التقرير تاني من تفاصيل الأوردر.', false); return; }
+      if (!a || !a.setMatDates || !a.addPlan) { say('السيستم مقفول أو لسه بيحمّل. افتح التقرير تاني من تفاصيل الأوردر.', false); return; }
       var list = changed().map(function (i) { return { id: i.getAttribute('data-id'), date: i.value }; });
-      if (!list.length) { say('مفيش مواعيد جديدة تتحفظ.', true); return; }
+      var pl = plans();
+      var bad = pl.filter(function (p) { return !(p.qty > 0) || p.qty > p.max; })[0];
+      if (bad) { say('كمية ميعاد التسليم لازم تكون من 1 لحد ' + num(bad.max) + ' (الباقي من غير ميعاد).', false); return; }
+      if (!list.length && !pl.length) { say('مفيش مواعيد جديدة تتحفظ.', true); return; }
       btn.disabled = true; say('جاري الحفظ…', true);
-      a.setMatDates(cur, list).then(function (res) {
-        if (res.saved < res.total) say('اتحفظ ' + res.saved + ' من ' + res.total + ' بس. حد تاني عدّل في نفس الوقت أو النت فصل — راجع وجرّب تاني.', false);
-        else {
-          inputs().forEach(function (i) { i.setAttribute('data-was', i.value); i.classList.remove('ch'); });
-          say('✓ اتحفظ ' + res.saved + (res.saved === 1 ? ' موعد' : ' مواعيد') + ' في السيستم.', true);
-        }
+      var none = Promise.resolve({ saved: 0, total: 0, skipped: [] });
+      (list.length ? a.setMatDates(cur, list) : none).then(function (m) {
+        return (pl.length ? a.addPlan(cur, pl.map(function (p) { return { itemId: p.itemId, qty: p.qty, date: p.date }; })) : none).then(function (d) { return [m, d]; });
+      }).then(function (res) {
+        var saved = res[0].saved + res[1].saved, total = res[0].total + res[1].total;
+        if (saved < total) { say('اتحفظ ' + saved + ' من ' + total + ' بس. حد تاني عدّل في نفس الوقت أو النت فصل — راجع وجرّب تاني.', false); return; }
+        inputs().forEach(function (i) { i.setAttribute('data-was', i.value); i.classList.remove('ch'); });
+        if (res[1].saved) render(); // the new batches print as "qty · date" and the rest (if any) gets a new line
+        say('✓ اتحفظ ' + saved + (saved === 1 ? ' موعد' : ' مواعيد') + ' في السيستم.', true);
       }).catch(function (e) {
         say((e && e.message) || 'تعذر الحفظ. جرّب تاني.', false);
       }).then(function () { btn.disabled = false; });
     };
     win.addEventListener('beforeunload', function (e) {
-      if (changed().length) { e.preventDefault(); e.returnValue = ''; }
+      if (changed().length || plans().length) { e.preventDefault(); e.returnValue = ''; }
     });
     var r0 = app() ? app().report(cur) : null;
     if (r0 && r0.locked) say('🔒 الأوردر مقفول: تقدر تطبع، بس المواعيد مش هتتحفظ في السيستم.', false);
