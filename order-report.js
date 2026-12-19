@@ -285,6 +285,22 @@
         return { itemId: d.getAttribute('data-item'), qty: Number(q && q.value) || 0, date: d.value, max: Number(q && q.getAttribute('data-max')) || 0 };
       });
     }
+    // after a delivery date is saved: print it as "qty · dd/mm" and keep an input only for what is still without a date
+    function markPlanSaved(p) {
+      var d = doc.querySelector('.pdt[data-item="' + String(p.itemId).replace(/["\\]/g, '') + '"]');
+      if (!d) return;
+      var line = d.parentNode, rest = Math.round((p.max - p.qty) * 100) / 100;
+      var rec = doc.createElement('div'); rec.className = 'sl rec'; rec.textContent = num(p.qty) + ' · ' + dm(p.date);
+      line.parentNode.insertBefore(rec, line);
+      if (rest > 0) {
+        var q = line.querySelector('.pq'), pv = line.querySelector('.pq-pv'), dl = line.querySelector('.dl');
+        q.value = rest; q.max = rest; q.setAttribute('data-max', rest); if (pv) pv.textContent = num(rest);
+        d.value = ''; if (dl) dl.textContent = '';
+      } else {
+        var blank = doc.createElement('div'); blank.className = 'sl';
+        line.parentNode.replaceChild(blank, line);
+      }
+    }
     function renumber() {
       [].forEach.call(doc.querySelectorAll('#or-mats tr:not(.blank)'), function (tr, i) { var c = tr.querySelector('.n'); if (c) c.textContent = i + 1; });
     }
@@ -356,9 +372,17 @@
         return (pl.length ? a.addPlan(cur, pl.map(function (p) { return { itemId: p.itemId, qty: p.qty, date: p.date }; })) : none).then(function (d) { return [m, d]; });
       }).then(function (res) {
         var saved = res[0].saved + res[1].saved, total = res[0].total + res[1].total;
-        if (saved < total) { say('اتحفظ ' + saved + ' من ' + total + ' بس. حد تاني عدّل في نفس الوقت أو النت فصل — راجع وجرّب تاني.', false); return; }
-        inputs().forEach(function (i) { i.setAttribute('data-was', i.value); i.classList.remove('ch'); });
-        if (res[1].saved) render(); // the new batches print as "qty · date" and the rest (if any) gets a new line
+        // delivery dates that went in are turned into printed lines right here, without redrawing the sheet (nothing typed is lost, and they cannot be saved twice)
+        if (res[1].saved) {
+          var skip = {}; (res[1].skipped || []).forEach(function (k) { skip[k.itemId] = k.why; });
+          pl.forEach(function (p) { if (!skip[p.itemId]) markPlanSaved(p); });
+        }
+        if (res[0].saved === res[0].total) inputs().forEach(function (i) { i.setAttribute('data-was', i.value); i.classList.remove('ch'); });
+        if (saved < total) {
+          var why = (res[1].skipped || []).map(function (k) { return k.why; }).filter(Boolean);
+          say('اتحفظ ' + saved + ' من ' + total + ' بس. ' + (why.length ? 'السبب: ' + why.join('، ') + '.' : 'حد تاني عدّل في نفس الوقت أو النت فصل — افتح التقرير تاني وراجع.'), false);
+          return;
+        }
         say('✓ اتحفظ ' + saved + (saved === 1 ? ' موعد' : ' مواعيد') + ' في السيستم.', true);
       }).catch(function (e) {
         say((e && e.message) || 'تعذر الحفظ. جرّب تاني.', false);

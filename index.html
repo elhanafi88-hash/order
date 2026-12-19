@@ -4,7 +4,7 @@
 <script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-app-compat.js"></script>
 <script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-auth-compat.js"></script>
 <script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore-compat.js"></script>
-<script src="firebase-shim.js?v=20261219b"></script>
+<script src="firebase-shim.js?v=20261219c"></script>
 <style>
 .mx-scrim{position:fixed;inset:0;background:rgba(0,0,0,.45);display:flex;align-items:center;justify-content:center;z-index:9999;padding:16px}
 .mx-scrim[hidden]{display:none!important}
@@ -757,7 +757,8 @@ function planCell(o,c){
    delivered beyond the existing batches first get their own (done) batch; otherwise the new batch would absorb them. */
 function planAdd(list,c,q,date){
   list=(list||[]).slice();var psum=list.reduce(function(s,b){return s+n(b.qty)},0),extra=c.deliv-psum;
-  if(extra>0)list.push({id:'b'+newId(),qty:extra,date:(c.dlist.length?c.dlist[c.dlist.length-1].date:'')||today()});
+  /* the delivered pieces get their own batch, dated no later than the new one so they count against it first */
+  if(extra>0){var dd=(c.dlist.length?c.dlist[c.dlist.length-1].date:'')||today();if(date&&date<dd)dd=date;list.push({id:'b'+newId(),qty:extra,date:dd});}
   return list.concat([{id:'b'+newId(),qty:q,date:date}]);
 }
 function nextBatch(o,c){
@@ -4139,8 +4140,8 @@ if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',
 })();
 </script>
 
-<script src="purchase-pdf.js?v=20261219b"></script>
-<script src="order-report.js?v=20261219b"></script>
-<script src="search-filter.js?v=20261219b"></script>
-<script src="tile-click.js?v=20261219b"></script>
+<script src="purchase-pdf.js?v=20261219c"></script>
+<script src="order-report.js?v=20261219c"></script>
+<script src="search-filter.js?v=20261219c"></script>
+<script src="tile-click.js?v=20261219c"></script>
 </body></html>
