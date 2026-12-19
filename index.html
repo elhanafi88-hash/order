@@ -4,7 +4,7 @@
 <script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-app-compat.js"></script>
 <script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-auth-compat.js"></script>
 <script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore-compat.js"></script>
-<script src="firebase-shim.js?v=20261218d"></script>
+<script src="firebase-shim.js?v=20261219c"></script>
 <style>
 .mx-scrim{position:fixed;inset:0;background:rgba(0,0,0,.45);display:flex;align-items:center;justify-content:center;z-index:9999;padding:16px}
 .mx-scrim[hidden]{display:none!important}
@@ -753,6 +753,14 @@ function planCell(o,c){
         b.st==='next'?null:flag(b.st==='late'?'متأخرة '+late+(late===1?' يوم':' أيام')+(b.got?' (اتسلّم '+fq(b.got)+')':''):(b.st==='part'?'اتسلّم '+fq(b.got):t[0]),t[1]))}),
     c.unplanned>0?nextBatch(o,c):null,edit);
 }
+/* add a batch of q for the undated rest of drawing c. Deliveries are counted against the batches in date order, so pieces
+   delivered beyond the existing batches first get their own (done) batch; otherwise the new batch would absorb them. */
+function planAdd(list,c,q,date){
+  list=(list||[]).slice();var psum=list.reduce(function(s,b){return s+n(b.qty)},0),extra=c.deliv-psum;
+  /* the delivered pieces get their own batch, dated no later than the new one so they count against it first */
+  if(extra>0){var dd=(c.dlist.length?c.dlist[c.dlist.length-1].date:'')||today();if(date&&date<dd)dd=date;list.push({id:'b'+newId(),qty:extra,date:dd});}
+  return list.concat([{id:'b'+newId(),qty:q,date:date}]);
+}
 function nextBatch(o,c){
   var q=h('input',{class:'in',type:'number',min:'1',step:'1',value:c.unplanned,style:'width:70px','aria-label':'كمية الدفعة الجاية'}),
       d=h('input',{class:'in',type:'date',style:'width:136px','aria-label':'تاريخ الدفعة الجاية'}),
@@ -764,7 +772,7 @@ function nextBatch(o,c){
     if(!d.value){m.textContent='اختار التاريخ.';d.focus();return}
     var cur=orderOf(o.id);if(!cur||lockStop(cur))return;
     var ob=Object.assign({},cur),dp=Object.assign({},cur.dplan||{});
-    dp[c.it.id]=(dp[c.it.id]||[]).concat([{id:'b'+newId(),qty:v,date:d.value}]);ob.dplan=dp;logOrder(cur,ob,'دفعات التسليم');persist('orders',ob);
+    dp[c.it.id]=planAdd(dp[c.it.id],c,v,d.value);ob.dplan=dp;logOrder(cur,ob,'دفعات التسليم');persist('orders',ob);
   }
   [q,d].forEach(function(e){e.addEventListener('keydown',function(ev){if(ev.key==='Enter')add()})});
   return h('div',{class:'nb'},h('div',{class:'small-t',style:'color:#D9822B'},'الباقي '+fq(c.unplanned)+' من غير ميعاد — حدد الدفعة الجاية:'),
@@ -834,7 +842,9 @@ function openPlan(oid,iid){
   var o=orderOf(oid);if(!o||lockStop(o))return;var it=(o.items||[]).filter(function(i){return i.id===iid})[0];if(!it)return;
   var x=V.by[oid],c=x?x.rows.filter(function(r){return r.it.id===iid})[0]:null,qty=n(it.qty),got=c?c.deliv:0;
   var rows=((o.dplan||{})[iid]||[]).map(function(b){return {id:b.id,qty:b.qty,date:b.date}});
-  if(!rows.length)rows.push({id:'b'+newId(),qty:Math.max(0,qty-got)||'',date:''});
+  /* no plan yet: what was already delivered becomes its own batch (dated on the last delivery), so the new batch is only for the rest */
+  if(!rows.length){if(got>0)rows.push({id:'b'+newId(),qty:got,date:(c&&c.dlist.length?c.dlist[c.dlist.length-1].date:'')||today()});
+    if(qty-got>0||!rows.length)rows.push({id:'b'+newId(),qty:Math.max(0,qty-got)||'',date:''});}
   var box=h('div'),info=h('div',{class:'small-t',role:'status'}),err=h('div',{class:'msg',role:'alert'});
   function sum(){return rows.reduce(function(a,b){return a+n(b.qty)},0)}
   function tell(){var s=sum(),left=qty-s;info.textContent='كمية الرسمة '+fq(qty)+' · اتسلّم لحد دلوقتي '+fq(got)+' · في الدفعات '+fq(s)+(left>0?' · الباقي من غير ميعاد '+fq(left):(left<0?' · الدفعات أكتر من الكمية بـ '+fq(-left):' · كل الكمية ليها مواعيد ✓'))}
@@ -3568,7 +3578,8 @@ report:function(orderId){
   function list(iid,kind){var m=(ev[iid]||{})[kind]||{};return Object.keys(m).sort().map(function(d){return {date:d,qty:m[d]}})}
   return {no:o.no||'',project:pj(o),title:o.title||'',site:o.site||'',client:clientOf(o),division:dName(o),owner:o.owner||'',pdoDate:o.pdoDate||'',due:o.due||'',
     status:ST[x.st]||x.st,locked:isLocked(o),est:x.closed?'':x.est,
-    st:x.st,div:divOf(o),rows:x.rows.map(function(c){return {ev:{prod:list(c.it.id,'prod'),sent:list(c.it.id,'sent'),ret:list(c.it.id,'ret'),deliv:list(c.it.id,'deliv')},id:c.it.id,name:c.it.name||'',finishKey:finOf(c.it),finish:finOf(c.it)==='tbc'?'':finLabel(finOf(c.it)),gv:c.gv,qty:c.qty,prod:c.prod,sent:c.sent,out:c.out,ret:c.ret,pack:c.pack,deliv:c.deliv,ready:c.ready,remain:c.remain}}),
+    st:x.st,div:divOf(o),rows:x.rows.map(function(c){return {ev:{prod:list(c.it.id,'prod'),sent:list(c.it.id,'sent'),ret:list(c.it.id,'ret'),deliv:list(c.it.id,'deliv')},id:c.it.id,name:c.it.name||'',finishKey:finOf(c.it),finish:finOf(c.it)==='tbc'?'':finLabel(finOf(c.it)),gv:c.gv,qty:c.qty,prod:c.prod,sent:c.sent,out:c.out,ret:c.ret,pack:c.pack,deliv:c.deliv,ready:c.ready,remain:c.remain,
+      plan:c.plan.filter(function(b){return b.st!=='done'}).map(function(b){return {qty:b.qty-b.got,date:b.date||'',late:b.st==='late'}}),unplanned:c.unplanned}}),
     total:x.t,
     mats:D.mats.filter(function(m){return m.orderId===orderId}).map(function(m){return {id:m.id,code:m.code||'',name:m.name||'',unit:m.unit||'',item:m.itemId?itemName(orderId,m.itemId):'',required:n(m.required),received:n(m.received),short:Math.max(0,n(m.required)-n(m.received)),reqDate:m.reqDate||'',expected:m.expected||'',notes:m.notes||''}})};
 },
@@ -3582,6 +3593,25 @@ setMatDates:function(orderId,list){
     var r=Object.assign({},m);r.expected=date;logMat(m,r,'mat.edit','موعد توريد (من تقرير الأوردر): ');jobs.push(persist('mats',r));
   });
   return Promise.all(jobs).then(function(rs){return {saved:rs.filter(function(v){return v===true}).length,total:jobs.length}});
+},
+/* Used by order-report.js: give the undated rest of a drawing a delivery date, like «حدد الدفعة الجاية» in the tracking sheet.
+   list = [{itemId, qty, date}]. Each entry adds one batch; qty may not pass what is still undated. One save for the whole order.
+   Resolves {saved, total, skipped:[{itemId, why}]}. */
+addPlan:function(orderId,list){
+  var o=orderOf(orderId);if(!o)return Promise.reject(new Error('الأوردر مش موجود.'));
+  if(isLocked(o))return Promise.reject(new Error('🔒 الأوردر مقفول، مينفعش يتعدّل. افتحه الأول من تفاصيله.'));
+  var x=V.by[orderId],dp=Object.assign({},o.dplan||{}),left={},skipped=[],n2=0;
+  var rows={};(x?x.rows:[]).forEach(function(c){left[c.it.id]=c.unplanned;rows[c.it.id]=c});
+  (list||[]).forEach(function(v){
+    var q=n(v.qty),date=/^\d{4}-\d{2}-\d{2}$/.test(v.date||'')?v.date:'',it=(o.items||[]).filter(function(i){return i.id===v.itemId})[0];
+    var why=!it?'الرسمة مش موجودة':(!(q>0)?'الكمية':(!date?'التاريخ':(q>(left[v.itemId]||0)?'أكتر من الباقي من غير ميعاد ('+fq(left[v.itemId]||0)+')':'')));
+    if(why){skipped.push({itemId:v.itemId,why:why});return}
+    left[v.itemId]-=q;n2++;dp[v.itemId]=planAdd(dp[v.itemId],rows[v.itemId],q,date);
+  });
+  if(!n2)return Promise.resolve({saved:0,total:(list||[]).length,skipped:skipped});
+  var ob=Object.assign({},o);ob.dplan=dp;
+  return new Promise(function(res){onSaved(persist('orders',ob,{expect:o.updatedAt||''}),function(ok){
+    if(ok)logOrder(o,ob,'دفعات التسليم (من ورقة المتابعة)');res({saved:ok?n2:0,total:(list||[]).length,skipped:skipped})})});
 }};
 /* ===== INFRA: data safety (optimistic save check) ===== */
 /* orders and stock carry updatedAt; a save that started from an older copy is refused instead of overwriting someone else's work */
@@ -4110,8 +4140,8 @@ if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',
 })();
 </script>
 
-<script src="purchase-pdf.js?v=20261218d"></script>
-<script src="order-report.js?v=20261218d"></script>
-<script src="search-filter.js?v=20261218d"></script>
-<script src="tile-click.js?v=20261218d"></script>
+<script src="purchase-pdf.js?v=20261219c"></script>
+<script src="order-report.js?v=20261219c"></script>
+<script src="search-filter.js?v=20261219c"></script>
+<script src="tile-click.js?v=20261219c"></script>
 </body></html>
