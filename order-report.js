@@ -8,6 +8,7 @@
  */
 (function () {
   'use strict';
+  function TM(t) { return window.__trMsg ? window.__trMsg(t) : t; }
 
   function p2(v) { return String(v).padStart(2, '0'); }
   function today() {
@@ -315,9 +316,9 @@
       return [].some.call(doc.querySelectorAll('#or-sheet [contenteditable]'), function (e) { return e.textContent.trim() && e.textContent.trim() !== (e.getAttribute('data-was') || ''); });
     }
     function confirmLose() {
-      if (plans().length) return win.confirm('فيه مواعيد تسليم كتبتها وما اتحفظتش في السيستم. تكمل من غير حفظ؟');
-      if (!changed().length && typed()) return win.confirm('الملاحظات اللي كتبتها في التقرير مش بتتحفظ في السيستم وهتتمسح لو غيّرت العرض. تكمل؟');
-      return !changed().length || win.confirm('فيه مواعيد كتبتها وما اتحفظتش في السيستم. تكمل من غير حفظ؟');
+      if (plans().length) return win.confirm(TM('فيه مواعيد تسليم كتبتها وما اتحفظتش في السيستم. تكمل من غير حفظ؟'));
+      if (!changed().length && typed()) return win.confirm(TM('الملاحظات اللي كتبتها في التقرير مش بتتحفظ في السيستم وهتتمسح لو غيّرت العرض. تكمل؟'));
+      return !changed().length || win.confirm(TM('فيه مواعيد كتبتها وما اتحفظتش في السيستم. تكمل من غير حفظ؟'));
     }
     doc.addEventListener('input', function (e) {
       var t = e.target;
@@ -396,10 +397,10 @@
   }
 
   function openReport(orderId) {
-    if (!app()) { alert('السيستم لسه بيحمّل. استنى ثانية وجرّب تاني.'); return; }
+    if (!app()) { alert(TM('السيستم لسه بيحمّل. استنى ثانية وجرّب تاني.')); return; }
     var w = window.open('', '_blank');
-    if (!w) { alert('المتصفح منع فتح نافذة جديدة — اسمح بالـ popups للموقع ده'); return; }
-    w.document.open(); w.document.write(buildHTML(orderId)); w.document.close();
+    if (!w) { alert(TM('المتصفح منع فتح نافذة جديدة — اسمح بالـ popups للموقع ده')); return; }
+    w.document.open(); w.document.write(buildHTML(orderId)); w.document.close(); if (window.__trDoc) window.__trDoc(w);
     wire(w.document, orderId);
   }
 

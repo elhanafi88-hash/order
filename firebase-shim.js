@@ -21,7 +21,7 @@
   } catch (e) { SH.error = "badcfg"; return; }
   SH.active = true;
   /* the one account that always has full access (also written in firestore.rules); everybody else gets a role from o_staff/{email} */
-  var OWNER = "elhanafi88@gmail.com", ROLE_PAGE = { shop: ["shop"], store: ["store"], both: ["shop", "store"] };
+  var OWNER = "elhanafi88@gmail.com", ROLE_PAGE = { shop: ["shop"], store: ["store"], both: ["shop", "store"], view: ["view"] };
   var P = "o_";
   function C(col) { return fs.collection(P + col); }
 
@@ -40,7 +40,9 @@
         if (role !== "manager" && !ROLE_PAGE[role]) { SH.denied = true; readyRes(u); return; }
         /* workshop and store accounts always open their own page */
         var pg = ROLE_PAGE[role];
-        if (pg && !pg.some(function (k) { return new RegExp("[?&]" + k + "=1(&|$)").test(location.search || ""); })) { location.replace(location.pathname + "?" + pg[0] + "=1"); return; }
+        /* same order as the page itself: store, then shop, then view */
+        var eff = ["store", "shop", "view"].filter(function (k) { return new RegExp("[?&]" + k + "=1(&|$)").test(location.search || ""); })[0];
+        if (pg && pg.indexOf(eff) < 0) { location.replace(location.pathname + "?" + pg[0] + "=1"); return; }
         return C("settings").limit(1).get().then(function () { readyRes(u); });
       }).catch(function (e) {
         /* the role could not be read (weak internet): never guess it */
@@ -90,7 +92,7 @@
         el("button", { type: "button", class: "btn primary", text: "الدخول بحساب Google", on: { click: function () { googleSignIn(msg); } } })
       ])
     ]);
-    dlg = el("div", { class: "mx-scrim", dir: "rtl", lang: "ar", "data-noi18n": "" }, [card]);
+    dlg = el("div", { class: "mx-scrim", dir: "auto" }, [card]);
     dlg.addEventListener("click", function (e) { if (e.target === dlg) dlg.hidden = true; });
     document.body.appendChild(dlg);
   }
@@ -103,7 +105,7 @@
         el("button", { type: "button", class: "btn primary", text: "خروج والدخول بحساب تاني", on: { click: function () { auth.signOut(); } } })
       ])
     ]);
-    var box = el("div", { class: "mx-scrim", dir: "rtl", lang: "ar", "data-noi18n": "" }, [card]);
+    var box = el("div", { class: "mx-scrim", dir: "auto" }, [card]);
     document.body.appendChild(box);
   }
 
@@ -112,14 +114,13 @@
     if (!bar) return;
     var b;
     if (user) {
-      b = el("button", { class: "chip", type: "button", text: "خروج (" + SH.email + ")", on: { click: function () { auth.signOut(); } } });
+      b = el("button", { class: "chip", type: "button", on: { click: function () { auth.signOut(); } } }, [el("span", { text: "خروج" }), el("span", { "data-noi18n": "", text: " (" + SH.email + ")" })]);
       if (SH.denied) { document.body.classList.add("mx-readonly"); showDenied(); }
     } else {
       b = el("button", { class: "chip", type: "button", text: "🔒 دخول الموظفين", on: { click: openLogin } });
       document.body.classList.add("mx-readonly");
       openLogin(); /* the data is for signed-in staff only, so ask right away */
     }
-    b.setAttribute("data-noi18n", "");
     bar.appendChild(b);
   }
   ready.then(function () {
@@ -156,7 +157,7 @@
     PENDING++;
     var t = setTimeout(function () {
       if (slowNote) return;
-      slowNote = el("div", { class: "mx-msg", role: "status", "data-noi18n": "", style: "position:fixed;bottom:12px;inset-inline-start:12px;z-index:9999;background:#fff3cd;color:#664d03;padding:8px 12px;border-radius:8px;box-shadow:0 2px 8px rgba(0,0,0,.2)", text: "⚠ التعديلات لسه ما اتحفظتش: اتأكد من الإنترنت ومتقفلش الصفحة." });
+      slowNote = el("div", { class: "mx-msg", role: "status", style: "position:fixed;bottom:12px;inset-inline-start:12px;z-index:9999;background:#fff3cd;color:#664d03;padding:8px 12px;border-radius:8px;box-shadow:0 2px 8px rgba(0,0,0,.2)", text: "⚠ التعديلات لسه ما اتحفظتش: اتأكد من الإنترنت ومتقفلش الصفحة." });
       document.body.appendChild(slowNote);
     }, 8000);
     function done() { clearTimeout(t); PENDING--; if (!PENDING && slowNote) { slowNote.remove(); slowNote = null; } }
