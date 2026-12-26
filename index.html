@@ -452,6 +452,8 @@ function dSuf(o){return isBr(o)?' BRK':''}
 var FIN=[['galv','جلفنة'],['powder','بودر كوتنج'],['epoxy','طلاء إيبوكسي'],['paint','دهان'],['none','بدون تشطيب'],['tbc','لسه ماتحددش']];
 function finOf(it){return it.finish||(it.galv===false?'none':'galv')}
 /* finish not decided / 'none': it may still go to galvanizing, and once it was sent it is followed like a galvanized one */
+var DN_DUP='رقم الـ Delivery Note ده متسجّل قبل كده. غيّره.';
+function dnUsed(v){var k=normNo(v);return !!k&&D.galv.some(function(g){return normNo(g.dn)===k})}
 function gvMaybe(it){var f=finOf(it);return f==='galv'||f==='tbc'||f==='none'}
 function finLabel(k){var f=FIN.filter(function(x){return x[0]===k})[0];return f?f[1]:k}
 function orderOf(id){return V.by[id]?V.by[id].o:null}
@@ -546,7 +548,10 @@ function calcOrder(o,M){
     var ms=D.mats.filter(function(m){return m.orderId===o.id&&(!m.itemId||m.itemId===it.id)});c.mat=!ms.length?'none':(ms.some(function(m){return n(m.required)>n(m.received)})?'short':'ok');
     /* a galvanized drawing is ready only after it came back from galvanizing; produced and never sent is not ready (bracket orders don't go to galvanizing, like anyGv below) */
     c.needRet=gv&&divOf(o)!=='bracket';
-    c.ready=c.needRet?Math.max(0,a.ret-a.deliv):Math.max(0,a.prod-c.out-a.deliv);c.remain=Math.max(0,c.qty-a.deliv);
+    /* finish not filled in: pieces delivered straight away (never sent) are not taken from the returned ones */
+    c.straight=finOf(it)==='galv'?0:Math.max(0,Math.min(a.deliv,Math.max(0,a.prod-a.sent)));
+    c.canSend=function(total){return r3(Math.max(0,total-a.sent-Math.max(0,a.deliv-a.ret)))};
+    c.ready=c.needRet?Math.max(0,a.ret-(a.deliv-c.straight)):Math.max(0,a.prod-c.out-a.deliv);c.remain=Math.max(0,c.qty-a.deliv);
     var tdy=today(),pl=((o.dplan||{})[it.id]||[]).slice().sort(function(p,q){return (p.date||'').localeCompare(q.date||'')}),cum=0,psum=0;c.planLate=0;
     c.plan=pl.map(function(b){var q=n(b.qty),got=Math.max(0,Math.min(q,a.deliv-cum));cum+=q;psum+=q;
       var st=got>=q?'done':(b.date&&b.date<tdy?'late':(got>0?'part':'next'));if(st==='late')c.planLate=Math.max(c.planLate,dayDiff(tdy,b.date));
@@ -2032,7 +2037,7 @@ function buildDnPdf(r){
       T('Vehicle Number:',M,y,{sz:10.5});T(r.vehicle||'________________',M+88,y,{sz:10.5});y-=17;
       T('Gate Pass:',M,y,{sz:10.5});T(r.gate||'________________',M+88,y,{sz:10.5});y-=26;
       var X=[M,M+52,W-M-150,W-M-70,W-M];
-      function rowBox(h0,cells,b){LN(X[0],y,X[4],y);LN(X[0],y-h0,X[4],y-h0);X.forEach(function(x){LN(x,y,x,y-h0)});cells.forEach(function(c,i){if(c==null)return;var fo=b?B:F,sz=b?11:9,cx=(X[i]+X[i+1])/2;if(i===2)T(c,X[3]-8,y-h0/2-3.5,{b:b,sz:sz,al:'r'});else T(c,cx,y-h0/2-3.5,{b:b,sz:sz,al:'c'})});y-=h0}
+      function rowBox(h0,cells,b){LN(X[0],y,X[4],y);LN(X[0],y-h0,X[4],y-h0);X.forEach(function(x){LN(x,y,x,y-h0)});cells.forEach(function(c,i){if(c==null)return;var fo=b?B:F,sz=b?11:9,cx=(X[i]+X[i+1])/2;if(!b)while(sz>4.5&&tw(pdfTxt(c),fo,sz)>X[i+1]-X[i]-8)sz-=.25;if(i===2)T(c,X[3]-8,y-h0/2-3.5,{b:b,sz:sz,al:'r'});else T(c,cx,y-h0/2-3.5,{b:b,sz:sz,al:'c'})});y-=h0}
       rowBox(18,['S/No.','Description','Qty','Unit'],1);
       lines.forEach(function(l,i){if(y<190){page();y=Hh-36-62-22}rowBox(20,[String(i+1),l.d,l.qty.toFixed(3),l.u||'PCS'],0)});
       var tot=lines.reduce(function(a,l){return a+l.qty},0);
@@ -2833,7 +2838,7 @@ function openGalvSend(oid){
   var x=calcOrder(o,agg()),vals={},extra=[],warned='',busy=false,err=h('div',{class:'msg',role:'alert'}),xb=h('div'),btn=h('button',{class:'btn primary',type:'button',onclick:save},'احفظ واعمل Delivery Note'),tot=h('b',{class:'num'},'0');
   var F={};[['dn','رقم Delivery Note',nextDn()],['date','التاريخ',today(),'date'],['vehicle','رقم العربية',''],['gate','Gate Pass',''],['galvanizer','مصنع الجلفنة',galvDef('galvanizer')],['gAddr','عنوان المصنع',galvDef('gAddr')],['gTel','تليفون المصنع',galvDef('gTel')],['delivTo','مكان التسليم (Delivery)',galvDef('delivTo')]].forEach(function(f){F[f[0]]={l:f[1],e:inp('gs-'+f[0],f[3]||'text',f[2])};F[f[0]].e.addEventListener('input',reset)});
   function reset(){warned='';btn.textContent='احفظ واعمل Delivery Note';err.textContent='';var t=0;Object.keys(vals).forEach(function(k){t+=Math.max(0,n(vals[k]))});extra.forEach(function(e){t+=Math.max(0,n(e.qty))});tot.textContent=fq(r3(t))}
-  var rows=x.rows.filter(function(c){return !(c.qty>0&&c.deliv>=c.qty)}).map(function(c){var left=r3(Math.max(0,c.qty-c.sent)),id=c.it.id,
+  var rows=x.rows.filter(function(c){return !(c.qty>0&&c.deliv>=c.qty)}).map(function(c){var left=c.canSend(c.qty),id=c.it.id,
       i=h('input',{class:'in sw-n gs-n',type:'number',inputmode:'decimal',min:'0',step:'any',placeholder:'0','aria-label':c.it.name,oninput:function(e){vals[id]=e.target.value;reset()}});
     return h('div',{class:'sw-i'},h('div',null,h('b',{'data-noi18n':''},c.it.name),h('small',null,'لسه ما راحش: '+fq(left)+' · اتنتج: '+fq(c.prod)+' · '+finLabel(finOf(c.it)))),i,h('button',{class:'btn',type:'button',onclick:function(){i.value=vals[id]=String(left);reset()}},'الكل'))});
   function drawX(){xb.textContent='';extra.forEach(function(e,k){xb.appendChild(h('div',{class:'gs-x'},
@@ -2847,15 +2852,15 @@ function openGalvSend(oid){
     if([].some.call(document.querySelectorAll('.gs-n'),function(i){return i.validity&&i.validity.badInput})){bad('فيه خانة مكتوب فيها حاجة مش رقم. صلّحها الأول.');return}
     var lines=[],W=[],fx=[],stop='',dn=F.dn.e.value.trim();
     xx.rows.forEach(function(c){var q=n(vals[c.it.id]);if(q<0)stop=stop||c.it.name+': اكتب عدد صحيح.';if(!(q>0))return;
-      var left=r3(Math.max(0,c.qty-c.sent));if(q>left)stop=stop||c.it.name+': المتاح '+fq(left)+' بس.';
-      lines.push({itemId:c.it.id,qty:r3(q)});if(q>c.prod-c.sent)W.push(c.it.name);if(finOf(c.it)!=='galv')fx.push(c.it)});
+      var left=c.canSend(c.qty);if(q>left)stop=stop||c.it.name+': المتاح '+fq(left)+' بس.';
+      lines.push({itemId:c.it.id,qty:r3(q)});if(q>c.prod-c.sent)W.push(c.it.name);if(finOf(c.it)!=='galv'&&!(gvMaybe(c.it)&&c.deliv>0))fx.push(c.it)});
     Object.keys(vals).forEach(function(k){if(n(vals[k])>0&&!xx.rows.some(function(c){return c.it.id===k}))stop=stop||'فيه رسمة اتمسحت من الأوردر. اقفل الشاشة وافتحها تاني.'});
     var ex=extra.filter(function(e){return e.name.trim()||e.qty!==''}).map(function(e){return {name:e.name.trim(),qty:r3(n(e.qty)),unit:(e.unit||'').trim()||'PCS'}});
     if(ex.some(function(e){return !e.name||!(e.qty>0)}))stop=stop||'كل ايتم مكتوب بإيدك لازم يكون ليه وصف وكمية.';
     if(ex.some(function(e){return /[^\x20-\x7e\xa0-\xff]/.test(e.name+e.unit)}))stop=stop||'اكتب وصف الايتم بالإنجليزي عشان يطلع صح في الـ PDF.';
     if(!stop&&!lines.length&&!ex.length)stop='اكتب كمية لايتم واحد على الأقل.';
     if(!stop&&!dn)stop='اكتب رقم الـ Delivery Note.';
-    if(!stop&&D.galv.some(function(g){return normNo(g.dn)===normNo(dn)}))stop='رقم الـ Delivery Note ده متسجّل قبل كده. غيّره.';
+    if(!stop&&dnUsed(dn))stop=DN_DUP;
     if(!stop&&!F.date.e.value)stop='اختار التاريخ.';
     if(stop){bad(stop);return}
     var w=[W.length?'الإنتاج المتسجّل أقل من اللي رايح في: '+W.join('، '):'',fx.length?'التشطيب هيتغيّر لجلفنة في: '+fx.map(function(i){return i.name}).join('، '):''].filter(Boolean).join(' · ');
@@ -2863,10 +2868,11 @@ function openGalvSend(oid){
     var r={id:newId(),createdAt:new Date().toISOString(),orderId:oid,lines:lines,returns:[],notes:''};if(ex.length)r.extra=ex;Object.keys(F).forEach(function(k){r[k]=F[k].e.value.trim()});
     busy=true;btn.disabled=true;err.className='small-t';err.textContent='جاري الحفظ...';
     function fail(){busy=false;btn.disabled=false;bad('ما اتحفظش. اتأكد من الإنترنت وجرّب تاني.')}
-    onSaved(persist('galv',r),function(ok){if(!ok){fail();return}logRec('galv',null,r);
-      if(fx.length){var now=orderOf(oid)||cur,ob=Object.assign({},now);ob.items=(now.items||[]).map(function(i){return fx.some(function(z){return z.id===i.id})?Object.assign({},i,{finish:'galv'}):i});
-        onSaved(persist('orders',ob,{expect:now.updatedAt||''}),function(k){if(k)logOrder(now,ob,'التشطيب بقى جلفنة (اتبعتت للجلفنة)')})}
-      if(btn.isConnected)galvSent(r)});
+    function send(){onSaved(persist('galv',r),function(ok){if(!ok){fail();return}logRec('galv',null,r);if(btn.isConnected)galvSent(r)})}
+    if(!fx.length){send();return}
+    /* the finish is saved first: without it the pieces that were sent would not be counted */
+    var ob=Object.assign({},cur);ob.items=cur.items.map(function(i){return fx.some(function(z){return z.id===i.id})?Object.assign({},i,{finish:'galv'}):i});
+    onSaved(persist('orders',ob,{expect:cur.updatedAt||''}),function(k){if(!k){fail();return}logOrder(cur,ob,'التشطيب بقى جلفنة (رايح الجلفنة)');send()});
   }
   drawX();
   openModal(h('span',null,'🔥 إرسال للجلفنة: ',h('span',{'data-noi18n':''},o.no+(pj(o)?' · '+pj(o):''))),h('div',null,
@@ -2961,7 +2967,7 @@ var SHA=[['prod','🏭','إنتاج','prod'],['galv','🔥','راح الجلفن
 var SW={act:'',q:'',oid:'',vals:{},no:'',err:'',ok:'',busy:false,file:null};
 function swMax(act,c,out){
   if(act==='prod')return r3(Math.max(0,c.qty-c.prod));
-  if(act==='galv')return gvMaybe(c.it)?r3(Math.max(0,c.prod-c.sent)):0;
+  if(act==='galv')return gvMaybe(c.it)?c.canSend(c.prod):0;
   if(act==='ret')return r3(Math.max(0,n(out[c.it.id])));
   return r3(Math.max(0,Math.min(c.ready,c.remain)));
 }
@@ -2984,6 +2990,7 @@ function swSave(){
   if(!bad&&act==='deliv'&&!no)bad='اكتب رقم إذن التسليم.';
   if(!bad&&act==='deliv'&&SW.file)bad=noteFileBad(SW.file);
   if(!bad&&act==='galv'&&!no)bad='اكتب رقم إذن الجلفنة (DN).';
+  if(!bad&&act==='galv'&&dnUsed(no))bad=DN_DUP;
   if(bad){SW.err=bad;render();return}
   var tot=r3(sumLines(lines)),name=SHA.filter(function(a){return a[0]===act})[0][2];
   function done(ok){SW.busy=false;if(ok){swReset('');SW.ok=name+' · أوردر '+o.no+' · '+fq(tot)+' قطعة'}else SW.err='ما اتحفظش. اتأكد من الإنترنت وجرّب تاني.';render();window.scrollTo(0,0)}
@@ -3712,7 +3719,7 @@ function orderOptions(keep){
 }
 function linesTable(k,o,M,vals,onChange){
   var box=h('div',{class:'lines'});if(!o)return box;
-  var x=calcOrder(o,M),rows=x.rows.filter(function(c){return !(k.gvOnly&&!gvMaybe(c.it))});
+  var x=calcOrder(o,M),rows=x.rows.filter(function(c){return !(k.gvOnly&&!gvMaybe(c.it)&&!(n((vals[c.it.id]||{}).qty)>0))});
   if(!rows.length){box.appendChild(h('div',{class:'empty'},k.gvOnly?'مفيش بنود تشطيبها جلفنة في الأوردر ده. حدّد التشطيب (جلفنة) للبند من شيت إدخال البيانات، قسم الرسومات.':'مفيش بنود مناسبة في الأوردر ده.'));return box}
   var head=['البند',k.hl].concat(k.mode===2?['ناجح','مرفوض']:['الكمية']);
   box.appendChild(h('table',null,h('thead',null,h('tr',null,head.map(function(c){return h('th',null,c)}))),
@@ -3761,13 +3768,14 @@ function openRec(kind,rec,pre){
     var x=calcOrder(o,M),lines=[],prior={};
     if(rec&&rec.orderId===o.id)(rec.lines||[]).forEach(function(l){prior[l.itemId]=(prior[l.itemId]||0)+n(l.qty)});
     x.rows.forEach(function(c){
-      if(k.gvOnly&&!gvMaybe(c.it))return;var v=vals[c.it.id]||{};
+      var v=vals[c.it.id]||{};if(k.gvOnly&&!gvMaybe(c.it)&&!(n(v.qty)>0))return;
       if(k.mode===2){var pa=n(v.pass),fa=n(v.fail);if(pa>0||fa>0){lines.push({itemId:c.it.id,pass:pa,fail:fa});if(pa+fa>k.hint(c))warn.push(c.it.name+': أكتر من المتاح ('+fq(Math.max(0,k.hint(c)))+')')}}
       else{var q=n(v.qty);if(q>0){lines.push({itemId:c.it.id,qty:q});
         var be=kind==='deliv'?delivBlock(c,q,0,prior[c.it.id]):'';
         if(be)errs.push(be);else if(q>k.hint(c))warn.push(kind==='deliv'?overReady(c,c.it.name+': أكتر من المتاح ('+fq(Math.max(0,k.hint(c)))+')'):c.it.name+': أكتر من المتاح ('+fq(Math.max(0,k.hint(c)))+')')}}
     });
-    if(!lines.length)errs.push('اكتب كمية لبند واحد على الأقل.');
+    if(!lines.length&&!(rec&&rec.extra&&rec.extra.length))errs.push('اكتب كمية لبند واحد على الأقل.');
+    if(kind==='galv'&&(!rec||normNo(rec.dn)!==normNo(F.dn.value))&&dnUsed(F.dn.value))errs.push(DN_DUP);
     var fl=fileIn?[].slice.call(fileIn.files||[]):[];
     if(fl.length&&!as)errs.push('رفع الملفات مش متاح هنا.');
     fl.forEach(function(f){var ext=(f.name.split('.').pop()||'').toLowerCase();
