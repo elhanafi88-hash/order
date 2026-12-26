@@ -914,7 +914,8 @@ function rowActs(o,c){
   return h('div',{class:'acts'},
     b('+ اتنتج','',function(){openRec('prod',null,{orderId:o.id,itemId:c.it.id})}),
     b('🚚 اتسلّم','',function(){openRec('deliv',null,{orderId:o.id,itemId:c.it.id})}),
-    b('📎 ملف','',function(){openUpload(o.id,c.it.id)}));
+    b('📎 ملف','',function(){openUpload(o.id,c.it.id)}),
+    b('✏ تعديل الرسمة','',function(){openItemEdit(o.id,c.it.id)}));
 }
 function itemDocs(oid,iid){return docsOf(oid).filter(function(d){return d.itemId===iid})}
 function itemFiles(o,c){
@@ -969,6 +970,73 @@ function openUpload(oid,iid){
     msg,err,h('div',{class:'actions'},upBtn,h('button',{class:'btn',type:'button',onclick:closeModal},'إغلاق'))),true);
   var dz=document.querySelector('#scrim .dz');if(dz){dz.ondragover=function(e){e.preventDefault()};dz.ondrop=function(e){e.preventDefault();if(e.dataTransfer&&e.dataTransfer.files){fi.files=e.dataTransfer.files}}}
 }
+/* ===== EDIT ONE DRAWING: a wrong or changed drawing is corrected in one place: name, quantity, finish and a new file (Rev), always with a reason.
+   The history stays on the drawing (it.edits) and in the activity log; records already made on it are kept. ===== */
+function lastEdit(it){var e=it&&it.edits;return e&&e.length?e[e.length-1]:null}
+function editTag(it){var e=lastEdit(it);return e?h('div',{class:'small-t'},flag('✏ اتعدّلت '+fd(ldate(e.at)),'soon'),h('span',{'data-noi18n':''},e.why||'')):null}
+function editBtn(oid,iid){return h('button',{class:'btn small',type:'button',onclick:function(e){e.stopPropagation();openItemEdit(oid,iid)}},'✏ تعديل الرسمة')}
+function openItemEdit(oid,iid){
+  var o=orderOf(oid);if(!o||lockStop(o))return;
+  var it=(o.items||[]).filter(function(i){return i.id===iid})[0];if(!it)return;
+  function cells(){compute();var x=V.by[oid];return x?x.rows.filter(function(r){return r.it.id===iid})[0]:null}
+  var c=cells(),warned='',busy=false,ds=itemDocs(oid,iid);
+  var nm=inp('ie-n','text',it.name),q=inp('ie-q','number',it.qty,{min:'0',step:'any',inputmode:'decimal'}),fs=sel('ie-f',FIN,finOf(it)),
+      why=inp('ie-w','text','',{placeholder:'مثال: مقاس غلط / المكتب بعت رسمة معدلة'}),fi=h('input',{type:'file',id:'ie-file',accept:'.pdf,.png,.jpg,.jpeg,.webp'}),
+      err=h('div',{class:'msg',role:'alert'}),btn=h('button',{class:'btn primary',type:'button',onclick:save},'احفظ التعديل');
+  function reset(){warned='';btn.textContent='احفظ التعديل';err.textContent=''}
+  [nm,q,fs,why,fi].forEach(function(e){e.addEventListener('input',reset);e.addEventListener('change',reset)});
+  function bad(t){err.className='msg';err.textContent=t}
+  function save(){
+    if(busy)return;
+    var cur=orderOf(oid);c=cells();cur=orderOf(oid)||cur;
+    if(!cur||!c){bad('الرسمة دي اتمسحت. اقفل الشاشة وافتح الأوردر تاني.');return}
+    if(lockStop(cur))return;
+    if((cur.updatedAt||'')!==(o.updatedAt||'')){bad(CONFLICT_MSG);return}
+    var name=nm.value.replace(/\s+/g,' ').trim(),qty=Number(q.value),f=fi.files&&fi.files[0],reason=why.value.trim(),was0=c.it;
+    if(name===String(was0.name||'').replace(/\s+/g,' ').trim())name=was0.name;/* the name was not touched: keep it exactly */
+    if(!name){bad('اكتب اسم الرسمة.');return}
+    if(!(qty>0)||!isFinite(qty)){bad('اكتب كمية أكبر من صفر.');return}
+    if(name!==was0.name&&cur.items.some(function(i){return i.id!==iid&&normNm(i.name)===normNm(name)})){bad('فيه رسمة تانية بنفس الاسم في الأوردر ده.');return}
+    var ch=name!==was0.name||qty!==n(was0.qty)||fs.value!==finOf(was0);
+    if(!ch&&!f){bad('مفيش حاجة اتغيرت.');return}
+    if(qty<c.deliv){bad('اتسلّم منها '+fq(c.deliv)+' قطعة، فالكمية ماينفعش تقل عن كده.');return}
+    var ty='';if(f){ty=EXT[(f.name.split('.').pop()||'').toLowerCase()]||'';
+      if(!/^(application\/pdf|image\/)/.test(ty)){bad('الملف لازم PDF أو صورة.');return}
+      if(f.size>20*1048576){bad('الملف أكبر من 20 ميجا.');return}
+      if(!as){bad('رفع الملفات مش متاح هنا.');return}}
+    if(!reason){bad('اكتب سبب التعديل.');why.classList.add('need');why.focus();return}
+    var W=[],plan=((cur.dplan||{})[iid]||[]).reduce(function(s,b){return s+n(b.qty)},0);
+    if(c.prod>0)W.push('اتنتج منها '+fq(c.prod)+' قطعة قبل التعديل، راجع لو محتاجة تتصلّح');
+    if(qty<c.prod)W.push('الكمية الجديدة أقل من اللي اتنتج');
+    if(plan>qty)W.push('دفعات التسليم ('+fq(plan)+') أكتر من الكمية الجديدة، عدّلها بعد الحفظ');
+    if(fs.value!==finOf(was0)&&c.sent>0)W.push('اتبعت منها '+fq(c.sent)+' قطعة للجلفنة، وتغيير التشطيب هيغيّر حساب الجاهز');
+    var wk=W.join(' · ');
+    if(wk&&warned!==wk){warned=wk;err.className='msg warn';err.textContent='تنبيه: '+wk+'.';btn.textContent='احفظ برغم التنبيه';return}
+    var ob=Object.assign({},cur),e={at:new Date().toISOString(),by:curUser(),why:reason,name:was0.name,qty:n(was0.qty),finish:finOf(was0),file:f?f.name:''};
+    ob.items=cur.items.map(function(i){if(i.id!==iid)return i;var z=Object.assign({},i);if(z.name!==name){z.type='';z.code=name}z.name=name;z.qty=qty;z.finish=fs.value;z.edits=(i.edits||[]).concat([e]);return z});
+    busy=true;btn.disabled=true;err.className='small-t';err.textContent='جاري الحفظ...';
+    onSaved(persist('orders',ob,{expect:cur.updatedAt||''}),function(ok){
+      if(!ok){busy=false;btn.disabled=false;bad('ما اتحفظش. اقفل الشاشة وافتحها وجرّب تاني.');return}
+      logOrder(cur,ob,'تعديل رسمة '+was0.name,['السبب: '+reason,f?'ملف جديد: '+f.name:null].filter(Boolean));
+      if(!f){done();notice('✓ اتعدّلت الرسمة '+name+' في أوردر '+cur.no+'.');return}
+      as.upload(f,{type:ty}).then(function(r){
+        var rec={id:newId(),orderId:oid,itemId:iid,kind:'drawing',rev:true,note:reason,name:f.name,assetId:r.id,size:r.sizeBytes,type:r.contentType,date:today(),createdAt:new Date().toISOString()};
+        return persist('docs',rec).then(function(k){if(k===false)throw new Error('doc');logFile(rec)});
+      }).then(function(){done();notice('✓ اتعدّلت الرسمة '+name+' في أوردر '+cur.no+'، والملف الجديد اترفع.')})
+      .catch(function(){done();notice('⚠ التعديل اتحفظ، بس الملف الجديد ما اترفعش. ارفعه من زرار 📎 ملف.')});
+    });
+  }
+  /* the user may have opened something else while the file was uploading: close only this form */
+  function done(){if(btn.isConnected)closeModal()}
+  var ed=(it.edits||[]).slice().reverse();
+  openModal('✏ تعديل الرسمة: '+o.no+' · '+it.name,h('div',null,
+    c&&(c.prod||c.sent||c.deliv)?h('div',{class:'small-t'},'عليها دلوقتي: اتنتج '+fq(c.prod)+' · راح الجلفنة '+fq(c.sent)+' · اتسلّم '+fq(c.deliv)):null,
+    h('div',{class:'grid'},fld('اسم الرسمة',nm,true),fld('الكمية المطلوبة',q),fld('التشطيب',fs),fld('سبب التعديل (لازم)',why,true),fld('ملف الرسمة الجديدة (اختياري)',fi,true)),
+    ds.length?h('div',null,h('h3',null,'الملفات الحالية'),ds.map(function(d){return h('div',{class:'bar'},h('button',{class:'btn small',type:'button',onclick:function(){viewDoc(d,oid)}},'عرض'),h('span',{'data-noi18n':''},d.name),d.rev?flag('Rev','soon'):null,h('span',{class:'small-t'},fd(d.date)))})):null,
+    err,h('div',{class:'actions'},btn,h('button',{class:'btn',type:'button',onclick:closeModal},'إغلاق')),
+    ed.length?h('div',null,h('h3',null,'التعديلات اللي فاتت'),ed.map(function(e){return h('div',{class:'small-t',style:'padding:4px 0'},fd(ldate(e.at))+' · '+(e.by||'—')+' · '+(e.why||'')+' · كانت: '+e.name+' × '+fq(e.qty)+' ('+finLabel(e.finish)+')')})):null),true);
+}
+/* ===== end EDIT ONE DRAWING ===== */
 function openPlan(oid,iid){
   var o=orderOf(oid);if(!o||lockStop(o))return;var it=(o.items||[]).filter(function(i){return i.id===iid})[0];if(!it)return;
   var x=V.by[oid],c=x?x.rows.filter(function(r){return r.it.id===iid})[0]:null,qty=n(it.qty),got=c?c.deliv:0;
@@ -1111,7 +1179,7 @@ function vTracking(){
       var st=itemStage(c),sc=schedOf(x);
       var sel=h('select',{class:'sel-s','aria-label':'تسجيل حركة',onchange:function(e){var v=e.target.value;e.target.value='';if(v==='plan')openPlan(o.id,c.it.id);else if(v==='file')openUpload(o.id,c.it.id);else if(v)openRec(v,null,{orderId:o.id,itemId:c.it.id})}},
         h('option',{value:''},'+ سجّل'),h('option',{value:'prod'},'اتنتج (كمية)'),h('option',{value:'deliv'},'اتسلّم (كمية)'),h('option',{value:'plan'},'دفعات التسليم (مواعيد)'),h('option',{value:'file'},'📎 ارفع رسمة / ملف (تعديل)'));
-      [h('td',{class:'nums'},h('b',null,c.it.name),itemFiles(o,c),rowActs(o,c)),h('td',{class:'nums'},fq(c.qty)),h('td',null,planCell(o,c)),h('td',{class:'nums'},finLabel(finOf(c.it))),h('td',{class:'nums'},fq(c.prod)),
+      [h('td',{class:'nums'},h('b',null,c.it.name),editTag(c.it),itemFiles(o,c),rowActs(o,c)),h('td',{class:'nums'},fq(c.qty)),h('td',null,planCell(o,c)),h('td',{class:'nums'},finLabel(finOf(c.it))),h('td',{class:'nums'},fq(c.prod)),
        h('td',{class:'nums'},c.remain<=0?'✓':(c.gv?(c.out?h('div',null,flag('عند الجلفنة '+fq(c.out),'soon'),c.ret?h('div',{class:'small-t'},fq(c.ret)+' راجع'):null,galvRowBtn(o,c)):autoD(sc.e1,o.startDate&&o.prodEnd)):(c.px?autoD(sc.e1,o.startDate&&o.prodEnd):'—'))),
        h('td',{class:'nums'},c.remain<=0?'✓':(c.ready?h('div',null,flag('جاهز '+fq(c.ready),'ok')):autoD(sc.e3,false))),
        h('td',{class:'nums'},delivCell(c)),h('td',{class:'nums'},h('b',null,fq(c.remain))),
@@ -2806,7 +2874,7 @@ function vShop(){
   out.push(h('div',{class:'sw-ot','data-noi18n':''},h('b',null,x.o.no),' ',h('span',null,[clientOf(x.o),pj(x.o)].filter(Boolean).join(' · '))));
   if(SW.act==='deliv'||SW.act==='galv')out.push(h('div',{class:'field'},h('label',{for:'sw-no'},SW.act==='deliv'?'رقم إذن التسليم':'رقم إذن الجلفنة (DN)'),h('input',{class:'in sw-q',id:'sw-no',type:'text',autocomplete:'off',value:SW.no,oninput:function(e){SW.no=e.target.value}})));
   out.push(h('div',{class:'sw-items'},rows.map(function(z){var id=z.c.it.id,i=h('input',{class:'in sw-n',type:'number',inputmode:'decimal',min:'0',max:String(z.max),step:'any',placeholder:'0','aria-label':z.c.it.name,value:SW.vals[id]==null?'':SW.vals[id],oninput:function(e){SW.vals[id]=e.target.value;i.classList.toggle('need',n(e.target.value)>z.max);sum()}});
-    return h('div',{class:'sw-i'},h('div',null,h('b',{'data-noi18n':''},z.c.it.name),h('small',null,h('span',null,'المتاح'),' ',h('span',{class:'num'},fq(z.max)))),i,h('button',{class:'btn',type:'button',onclick:function(){i.value=SW.vals[id]=String(z.max);i.classList.remove('need');sum()}},'الكل'))})));
+    return h('div',{class:'sw-i'},h('div',null,h('b',{'data-noi18n':''},z.c.it.name),editTag(z.c.it),h('small',null,h('span',null,'المتاح'),' ',h('span',{class:'num'},fq(z.max)))),i,h('button',{class:'btn',type:'button',onclick:function(){i.value=SW.vals[id]=String(z.max);i.classList.remove('need');sum()}},'الكل'))})));
   if(SW.err)out.push(h('div',{class:'msg sw-err',role:'alert'},SW.err));
   sum();out.push(btn);return out;
 }
@@ -3028,7 +3096,9 @@ function openOrder(id){
     var ob=o?Object.assign({},o):{id:newId(),createdAt:new Date().toISOString()};
     ob.no=no;ob.pdoDate=f.pdate.value;ob.title=f.title.value.trim();ob.site=f.site.value.trim();ob.owner=f.owner.value.trim();ob.due=f.due.value;ob.notes=f.notes.value.trim();
     ob.startDate=f.start.value;ob.prodEnd=f.pe.value;ob.galvDays=f.gd.value===''?'':n(f.gd.value);ob.finDays=f.fdd.value===''?'':n(f.fdd.value);
-    ob.priority=!!f.pri.checked;ob.client=f.client.value.trim();ob.items=its;ob.division=f.division.value;ob.status=o?f.status.value:'active';
+    ob.priority=!!f.pri.checked;ob.client=f.client.value.trim();ob.items=its;
+    if(o)its.forEach(function(i){var w=(o.items||[]).filter(function(z){return z.id===i.id})[0];if(w&&w.edits)i.edits=w.edits});/* the form does not show a drawing's change history: keep it */
+    ob.division=f.division.value;ob.status=o?f.status.value:'active';
     var stamp=dueStamp(o,ob,dr?dr.why():'');
     /* materials, removals (which return stock) and the log follow only a saved order: a refused save changes nothing */
     onSaved(persist('orders',ob,{expect:o?(o.updatedAt||''):null}),function(ok){if(!ok)return;
@@ -3092,7 +3162,7 @@ function openDetail(id){
     h('h3',null,'حالة القطع'),
     h('div',{class:'tablebox'},h('table',{style:'min-width:900px'},
       h('thead',null,h('tr',null,['البند','الخامة','المطلوب','اتنتج','عند الجلفنة','راجع','اتغلّف','فحص ✓','فحص ✗','اتسلّم','جاهز','متبقي'].map(function(c){return h('th',null,c)}))),
-      h('tbody',null,x.rows.map(function(c){return h('tr',null,[c.it.name+' ('+finLabel(finOf(c.it))+')',matPill(c.mat),fq(c.qty),fq(c.prod),c.gv?fq(c.out):'—',c.gv?fq(c.ret):'—',fq(c.pack),fq(c.pass),c.fail?flag(fq(c.fail),'late'):'0',fq(c.deliv),c.ready?flag(fq(c.ready),'ok'):'0',h('b',null,fq(c.remain))].map(function(v){return h('td',{class:'num'},v)}))})))),
+      h('tbody',null,x.rows.map(function(c){return h('tr',null,[h('div',null,c.it.name+' ('+finLabel(finOf(c.it))+')',editTag(c.it),x.closed?null:h('div',null,editBtn(id,c.it.id))),matPill(c.mat),fq(c.qty),fq(c.prod),c.gv?fq(c.out):'—',c.gv?fq(c.ret):'—',fq(c.pack),fq(c.pass),c.fail?flag(fq(c.fail),'late'):'0',fq(c.deliv),c.ready?flag(fq(c.ready),'ok'):'0',h('b',null,fq(c.remain))].map(function(v){return h('td',{class:'num'},v)}))})))),
     h('h3',null,'الخامات'),
     mats.length?h('div',{class:'tablebox'},h('table',{style:'min-width:520px'},h('tbody',null,mats.map(function(m){var sh=Math.max(0,n(m.required)-n(m.received));
       return h('tr',null,[(m.code?m.code+' · ':'')+m.name+(m.itemId?' ('+itemName(id,m.itemId)+')':''),fq(m.required)+' '+(m.unit||'')+' مطلوب',fq(m.received)+' مستلم',sh?flag('ناقص '+fq(sh)+(m.expected?' · يوصل '+fd(m.expected):''),'soon'):flag('كامل','ok')].map(function(v){return h('td',null,v)}))})))):h('div',{class:'small-t'},'مفيش خامات متسجلة للأوردر ده.'),
@@ -4615,6 +4685,7 @@ PAT.push([/^رجّعها على مرتين: من الأوردر ([\d.,]+) وال
 Object.assign(FULL,{"🏠 الداش بورد":"🏠 Dashboard","إجمالي الأوردرات":"Total orders","مفتوح":"open","اتسلّم بالكامل":"Fully delivered","لسه ما بدأش":"Not started","تحت الإنتاج":"In production","عند الجلفنة":"At galvanizing","راجع من الجلفنة / تشطيب":"Back from galvanizing / finishing","جاهز للتسليم":"Ready for delivery","بيتسلّم (اتسلّم جزء)":"Partly delivered","موقوف":"On hold","اتقفل قبل ما يكمل":"Closed before completion","قطعة متبقية":"pcs remaining","قطعة اتسلّمت":"pcs delivered","قطعة":"pcs",
   "محتاج نظرة سريعة":"Needs a quick look","متأخر عن ميعاد التسليم":"Past the delivery date","تسليمه خلال 7 أيام":"Due in the next 7 days","في الجلفنة من 7 أيام أو أكتر":"At galvanizing for 7+ days","فيه قطع مرفوضة في الفحص":"Has pieces rejected in inspection","أولوية":"Priority","من غير ميعاد تسليم":"No delivery date","من غير رقم PDO":"No PDO number","وقف بعد ما بدأ":"Stalled after start",
   "القطع":"Pieces","قطعة مطلوبة في كل الأوردرات":"pcs required in all orders","عند الجلفنة دلوقتي":"At galvanizing now","المتبقي في الأوردرات المفتوحة":"Still to deliver in open orders","حركة آخر 7 أيام":"Last 7 days","راح الجلفنة":"Sent to galvanizing","رجع من الجلفنة":"Back from galvanizing","خامة محتاجة شراء":"materials to buy","العملاء":"Clients","أوردرات مفتوحة":"Open orders","نسبة التسليم":"Delivered %"});
+Object.assign(HELP,{"✏ تعديل الرسمة":["تصلّح رسمة فيها غلط: الاسم أو الكمية أو التشطيب أو ملف جديد، مع سبب التعديل. القديم بيفضل متسجّل.","Correct a wrong drawing: name, quantity, finish or a new file, with a reason. The old values stay in the history."]});
 Object.assign(HELP,{"🏠 الداش بورد":["نظرة سريعة على الشغل كله: كام أوردر في كل مرحلة، واللي محتاج متابعة، والقطع، والعملاء. اضغط على أي رقم يطلعلك أوردراته.","The whole workshop at a glance: orders in every stage, what needs attention, pieces and clients. Click any number to see its orders."]});
 Object.assign(FULL,{"اكتب رقم الـ PDO. مفيش أوردر بيتسجّل من غيره.":"Enter the PDO number. No order is saved without it.","لازم رقم PDO الحقيقي: أرقام بس، من 3 لـ 6 أرقام (مثال: 3091). مفيش أوردر بيتسجّل من غيره.":"Enter the real PDO number: digits only, 3 to 6 digits (example: 3091). No order is saved without it.","مثال: 3091":"Example: 3091"});
 PAT.push([/^ده تعديل \(Revision\) على أوردر (\d+)، مش أوردر جديد\. عدّل أوردر \d+ نفسه\.$/g,function(m,a){return 'This is a revision of order '+a+', not a new order. Edit order '+a+' itself.'}],
@@ -4622,6 +4693,16 @@ PAT.push([/^ده تعديل \(Revision\) على أوردر (\d+)، مش أورد
 Object.assign(FULL,{"📱 تسجيل الورشة": "📱 Workshop entry", "اتسجّل النهارده": "Recorded today", "لسه مفيش حاجة اتسجّلت النهارده.": "Nothing recorded today yet.", "لو في رقم غلط، كلّم المدير يصلّحه.": "If a number is wrong, ask the manager to fix it.", "اكتب رقم الأوردر أو اسم المشروع": "Type the order number or project", "في أوردرات تانية. اكتب الرقم عشان توصل أسرع.": "There are more orders. Type the number to get there faster.", "الأوردر موجود، بس مفيش قطع ينفع تتسجّل هنا": "The order exists, but it has no pieces to record here", "اتأكد إن الخطوة اللي قبلها اتسجّلت.": "Check that the step before it was recorded.", "جاري الحفظ...": "Saving...", "احفظ": "Save", "رقم إذن الجلفنة (DN)": "Galvanizing DN no.", "اكتب عدد القطع.": "Enter the number of pieces.", "اكتب رقم إذن التسليم.": "Enter the delivery note number.", "اكتب رقم إذن الجلفنة (DN).": "Enter the galvanizing DN number.", "ما اتحفظش. اتأكد من الإنترنت وجرّب تاني.": "Not saved. Check the internet and try again.", "نسخ تلقائية (كل يوم لوحدها)": "Automatic backups (daily)", "السيستم بياخد نسخة لوحده مرة كل يوم، أول ما المدير يفتحه. ملفات الـ PDF مش جواها.": "The system takes a backup by itself once a day, when the manager first opens it. PDF files are not included.", "لسه مفيش نسخ تلقائية.": "No automatic backups yet.", "جاري التجهيز...": "Preparing...", "تعذر فتح النسخة.": "Could not open the backup.", "استرجاع": "Restore", "👥 صلاحيات الموظفين": "👥 Staff access", "الورشة: إنتاج وجلفنة وتسليم بس": "Workshop: production, galvanizing and delivery only", "المخزن بس": "Store only","الورشة والمخزن مع بعض":"Workshop and store","📦 افتح المخزن":"📦 Open the store","📱 افتح تسجيل الورشة":"📱 Open workshop entry", "مدير: كل حاجة": "Manager: everything", "لسه مفيش حد غيرك معاه صلاحية.": "Nobody but you has access yet.", "إلغاء الصلاحية": "Remove access", "تعذر تحميل القايمة.": "Could not load the list.", "اكتب الاسم.": "Enter the name.", "اكتب إيميل Google صحيح.": "Enter a valid Google email.", "ده حسابك انت، ومعاه كل الصلاحيات.": "This is your own account; it already has full access.", "✓ اتضاف. ابعتله لينك السيستم ويدخل بحسابه.": "✓ Added. Send them the system link to sign in.", "ما اتحفظش. جرّب تاني.": "Not saved. Try again.", "إضافة موظف": "Add a person", "إيميل Google": "Google email", "الاسم": "Name", "الصلاحية": "Access", "إضافة": "Add", "اللي مش في القايمة دي مايقدرش يفتح السيستم. الورشة والمخزن مايقدروش يمسحوا حاجة ولا يعدّلوا الأوردرات.": "Anyone not on this list cannot open the system. Workshop and store users cannot delete anything or change orders.", "ملخص امبارح": "Yesterday", "ابعته واتساب": "Send on WhatsApp", "نسخ": "Copy", "✓ اتنسخ": "✓ Copied", "تعذر النسخ": "Could not copy", "⚠ محدش سجّل أي حركة امبارح.": "⚠ Nobody recorded any movement yesterday."});
 Object.assign(FULL,{"الأوردر ده اتمسح. ما اتسجّلش حاجة.":"This order was deleted. Nothing was recorded.","الأوردر ده بقى موقوف أو مقفول أو خلص. ما اتسجّلش حاجة.":"This order is now on hold, closed or finished. Nothing was recorded.","فيه خانة مكتوب فيها حاجة مش رقم. صلّحها الأول.":"One box does not hold a number. Fix it first."});
 PAT.push([/^اتسجّل رجوع ([\d,.]+) قطعة بس، والباقي ما اتحفظش\. سجّل الباقي تاني\.$/g,function(m,a){return 'Only '+a+' pcs were recorded as returned. Record the rest again.'}],[/⚠ (\d+) ملف مش موجود في التخزين، فما اترجعش\./g,function(m,a){return '⚠ '+a+' file(s) are no longer in storage and were not restored.'}]);
+Object.assign(FULL,{"✏ تعديل الرسمة": "✏ Edit drawing", "احفظ التعديل": "Save change", "سبب التعديل (لازم)": "Reason for the change (required)", "ملف الرسمة الجديدة (اختياري)": "New drawing file (optional)", "مثال: مقاس غلط / المكتب بعت رسمة معدلة": "Example: wrong size / the office sent a revised drawing", "التعديلات اللي فاتت": "Earlier changes", "الرسمة دي اتمسحت. اقفل الشاشة وافتح الأوردر تاني.": "This drawing was deleted. Close this window and open the order again.", "اكتب اسم الرسمة.": "Enter the drawing name.", "اكتب كمية أكبر من صفر.": "Enter a quantity above zero.", "فيه رسمة تانية بنفس الاسم في الأوردر ده.": "This order already has another drawing with this name.", "الملف لازم PDF أو صورة.": "The file must be a PDF or an image.", "الملف أكبر من 20 ميجا.": "The file is larger than 20 MB.", "اكتب سبب التعديل.": "Enter the reason for the change.", "ما اتحفظش. اقفل الشاشة وافتحها وجرّب تاني.": "Not saved. Close this window, open it again and retry.", "⚠ التعديل اتحفظ، بس الملف الجديد ما اترفعش. ارفعه من زرار 📎 ملف.": "⚠ The change was saved, but the new file was not uploaded. Upload it from 📎 File."});
+PAT.push([/^✏ اتعدّلت /g,function(){return '✏ Changed '}],[/^✏ تعديل الرسمة: /g,function(){return '✏ Edit drawing: '}],
+  [/^عليها دلوقتي: اتنتج ([\d,.]+) · راح الجلفنة ([\d,.]+) · اتسلّم ([\d,.]+)$/g,function(m,a,b,c){return 'On it now: produced '+a+' · sent to galvanizing '+b+' · delivered '+c}],
+  [/^اتسلّم منها ([\d,.]+) قطعة، فالكمية ماينفعش تقل عن كده\.$/g,function(m,a){return a+' pcs were already delivered, so the quantity cannot go below that.'}],
+  [/اتنتج منها ([\d,.]+) قطعة قبل التعديل، راجع لو محتاجة تتصلّح/g,function(m,a){return a+' pcs were produced before this change; check whether they need fixing'}],
+  [/الكمية الجديدة أقل من اللي اتنتج/g,function(){return 'the new quantity is less than what was produced'}],
+  [/دفعات التسليم \(([\d,.]+)\) أكتر من الكمية الجديدة، عدّلها بعد الحفظ/g,function(m,a){return 'the delivery batches ('+a+') are more than the new quantity; fix them after saving'}],
+  [/اتبعت منها ([\d,.]+) قطعة للجلفنة، وتغيير التشطيب هيغيّر حساب الجاهز/g,function(m,a){return a+' pcs were sent to galvanizing; changing the finish changes what counts as ready'}],
+  [/^✓ اتعدّلت الرسمة (.+) في أوردر (.+)، والملف الجديد اترفع\.$/g,function(m,a,b){return '✓ Drawing '+a+' in order '+b+' was changed and the new file uploaded.'}],
+  [/^✓ اتعدّلت الرسمة (.+) في أوردر (.+)\.$/g,function(m,a,b){return '✓ Drawing '+a+' in order '+b+' was changed.'}],[/ · كانت: /g,function(){return ' · was: '}]);
 PAT.push([/^احفظ ([\d,.]+) قطعة$/g,function(m,a){return 'Save '+a+' pcs'}],[/^(.+): المتاح ([\d,.]+) بس\.$/g,function(m,a,b){return a+': only '+b+' available.'}],[/^(إنتاج|راح الجلفنة|رجع من الجلفنة|تسليم) · أوردر (.+) · ([\d,.]+) قطعة$/g,function(m,a,b,c){return ({'إنتاج':'Production','راح الجلفنة':'Sent to galvanizing','رجع من الجلفنة':'Back from galvanizing','تسليم':'Delivery'})[a]+' · order '+b+' · '+c+' pcs'}]);
 PAT.push([/^في ([\d,]+) أوردر$/g,function(m,a){return 'in '+a+(a==='1'?' order':' orders')}]);
 var LET=/[ء-ي]/,AR=/[؀-ۿ]/;
