@@ -8,7 +8,7 @@
    Add ?local=1 to the address to open the page on this browser's own data for one visit. */
 (function () {
   "use strict";
-  var SH = window.MX_SHARED = { configured: false, active: false, source: "", url: "", signedIn: false, error: "", email: "", denied: false, role: "", owner: false };
+  var SH = window.MX_SHARED = { configured: false, active: false, source: "", url: "", signedIn: false, error: "", email: "", denied: false, role: "", owner: false, show: true };
   var CFG = window.MX_FIREBASE;
   if (!CFG || !CFG.apiKey || !CFG.projectId) return; /* not configured: the page runs on this browser's own data */
   SH.configured = true; SH.source = "code"; SH.url = "Firebase · " + CFG.projectId;
@@ -35,7 +35,7 @@
       /* check once that this account may read the data, so a refused account gets a clear message */
       var mail = SH.email.toLowerCase();
       SH.owner = mail === OWNER;
-      (SH.owner ? Promise.resolve("manager") : C("staff").doc(mail).get().then(function (s) { return s.exists ? (s.data().role || "") : ""; })).then(function (role) {
+      (SH.owner ? Promise.resolve("manager") : C("staff").doc(mail).get().then(function (s) { if (s.exists) SH.show = s.data().show !== false; return s.exists ? (s.data().role || "") : ""; })).then(function (role) {
         SH.role = role;
         if (role !== "manager" && !ROLE_PAGE[role]) { SH.denied = true; readyRes(u); return; }
         /* workshop and store accounts always open their own page */
@@ -249,7 +249,7 @@
   /* who may open the system (owner only; the rules refuse everybody else) */
   db.staff = {
     list: function () { return C("staff").get().then(function (s) { return s.docs.map(function (d) { return Object.assign({ id: d.id }, d.data()); }); }); },
-    set: function (email, o) { return wrap(function () { return C("staff").doc(email).set({ role: o.role, name: o.name || "", at: new Date().toISOString() }); }); },
+    set: function (email, o) { return wrap(function () { return C("staff").doc(email).set({ role: o.role, name: o.name || "", show: o.show !== false, at: o.at || new Date().toISOString() }); }); },
     remove: function (email) { return wrap(function () { return C("staff").doc(email).delete(); }); }
   };
 
