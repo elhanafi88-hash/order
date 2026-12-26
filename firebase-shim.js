@@ -180,7 +180,7 @@
 
   /* The activity log only grows: at start only the last LOG_DAYS days are loaded (and kept live);
      db.loadOlderLog() loads the rest when the log view asks for it. */
-  var LOG_DAYS = 60, LOG = null;
+  var LOG_DAYS = 14, LOG = null; /* every record loaded at an opening counts in the free daily reads */
   SH.logSince = ""; SH.logAll = false;
 
   var db = {
@@ -189,6 +189,8 @@
         onSnapshot: function (cb, onErr) {
           /* not signed in, or an account without access: an empty list, like a locked shared storage */
           if (!user || SH.denied) { setTimeout(function () { cb({ docs: [] }); }, 0); return function () {}; }
+          /* the activity log is a manager's screen: other accounts only add to it */
+          if (col === "log" && SH.role !== "manager") { setTimeout(function () { cb({ docs: [] }); }, 0); return function () {}; }
           var rows = {}, t = 0, gotServer = false;
           function emit() { clearTimeout(t); t = setTimeout(function () { cb({ docs: asDocs(rows) }); }, 30); }
           var q = C(col);
@@ -265,8 +267,8 @@
 
   /* the team chat: o_chat/{id} = { by, name, text, en? (its English), at (server time), file?, fname?, ftype?, dur? (seconds of a voice message) }. The rules check that "by" and "name" are the sender's own. */
   db.chat = {
-    listen: function (cb, onErr) {
-      return C("chat").orderBy("at", "desc").limit(300).onSnapshot({ includeMetadataChanges: true }, function (snap) {
+    listen: function (cb, onErr, max) {
+      return C("chat").orderBy("at", "desc").limit(max || 50).onSnapshot({ includeMetadataChanges: true }, function (snap) {
         cb(snap.docs.map(function (d) {
           var v = d.data({ serverTimestamps: "estimate" }), t = v.at && v.at.toDate ? v.at.toDate() : new Date();
           return { id: d.id, by: String(v.by || ""), name: String(v.name || ""), text: String(v.text || ""), en: String(v.en || ""), file: v.file || "", fname: v.fname || "", ftype: v.ftype || "", dur: Number(v.dur) || 0, at: t.toISOString(), wait: !!(d.metadata && d.metadata.hasPendingWrites) };

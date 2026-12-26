@@ -18,7 +18,7 @@
 <script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-app-compat.js"></script>
 <script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-auth-compat.js"></script>
 <script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore-compat.js"></script>
-<script src="firebase-shim.js?v=20261226i"></script>
+<script src="firebase-shim.js?v=20261226j"></script>
 <style>
 .mx-scrim{position:fixed;inset:0;background:rgba(0,0,0,.45);display:flex;align-items:center;justify-content:center;z-index:9999;padding:16px}
 .mx-scrim[hidden]{display:none!important}
@@ -391,7 +391,7 @@ tr.og td.oh.click:nth-child(2){min-width:170px}
 .wa-st{display:flex;flex-direction:column;gap:8px;margin-top:12px;padding:12px 16px;border-radius:12px;border:1px solid var(--ok);background:color-mix(in srgb,var(--ok) 9%,transparent);font-size:15px} .wa-st>b{color:var(--ok);font-size:17px}
 .wa-img{display:block;width:100%;max-width:430px;min-height:200px;margin:0 auto 12px;border-radius:14px;border:1px solid var(--line);box-shadow:0 8px 26px rgba(0,0,0,.16);background:var(--surface-2)}
 .ch{display:flex;flex-direction:column;gap:8px;max-width:860px;width:100%;margin:0 auto;height:calc(100dvh - var(--tabh,0px) - 24px);min-height:360px;max-height:900px;scroll-margin-top:calc(var(--tabh,0px) + 8px)} body.has-bar .ch{height:calc(100dvh - var(--tabh,0px) - 104px)} .ch-h{flex-wrap:wrap} .ch-h .btn,.ch-h .chip{white-space:normal;max-width:100%} .ch-l{display:flex;flex-direction:column;gap:8px;flex:1;min-height:0;overflow-y:auto;overscroll-behavior:contain;padding:12px;border-radius:12px;background:var(--bg)} .ch-l>.empty{margin:auto}
-.ch-day{text-align:center;margin:6px 0} .ch-day span{font-size:12px;padding:3px 12px;border-radius:99px;background:var(--surface);color:var(--muted)}
+.ch-old{align-self:center;flex:none} .ch-day{text-align:center;margin:6px 0} .ch-day span{font-size:12px;padding:3px 12px;border-radius:99px;background:var(--surface);color:var(--muted)}
 .ch-m{align-self:flex-start;max-width:min(78%,560px);padding:8px 12px;border-radius:4px 16px 16px 16px;background:var(--surface);border:1px solid var(--line);border-inline-start:4px solid var(--c);overflow-wrap:anywhere} .ch-m.same{margin-top:-4px} .ch-m.me{align-self:flex-end;border-radius:16px 4px 16px 16px;border:1px solid color-mix(in srgb,var(--accent) 35%,transparent);background:color-mix(in srgb,var(--accent) 13%,var(--surface))}
 .ch-or{margin-top:4px;padding-top:4px;border-top:1px dashed var(--line);font-size:13px;color:var(--muted)} .ch-tr{border:0;background:none;padding:2px 0;font-size:12px;color:var(--s-prod);cursor:pointer}
 .vc{display:flex;flex-direction:column;gap:8px;padding:12px;border-radius:14px;border:1px solid var(--accent);background:color-mix(in srgb,var(--accent) 7%,transparent)} .vc[hidden]{display:none} .vc audio,.vc-p audio{width:100%;max-width:320px;min-width:200px;height:44px} .vc .bar{flex-wrap:wrap} .vc .btn{min-height:44px} .vc select.in{width:auto;min-height:44px} .vc-ck{display:flex;gap:8px;align-items:center;cursor:pointer} .vc-ck input{width:20px;height:20px}
@@ -3117,17 +3117,19 @@ function bkStart(){
   setInterval(bkAuto,6e4);
 }
 function pipeZ(blob,S1){return new Response(blob.stream().pipeThrough(S1)).blob()}
+/* a backup holds the whole activity log, not only the recent days the page loads */
+function fullLog(){var sh=window.MX_SHARED||{};if(!usingDb||!db||typeof db.loadOlderLog!=='function'||sh.logAll)return Promise.resolve();return db.loadOlderLog().then(function(){return new Promise(function(r){setTimeout(r,200)})})}
 function bkAuto(){
   var id=today();
   if(BK.busy||!BK.loaded||!as||!navigator.onLine||!D.orders.length||!COLS.every(function(c){return LOADED[c]})||BK.list.some(function(b){return b.id===id}))return Promise.resolve();
-  BK.busy=true;var out={app:'metaplex-steel',v:1,auto:true,at:new Date().toISOString(),data:{}},recs=0;
+  BK.busy=true;return fullLog().then(function(){var out={app:'metaplex-steel',v:1,auto:true,at:new Date().toISOString(),data:{}},recs=0;
   COLS.forEach(function(c){out.data[c]=(D[c]||[]).slice();recs+=out.data[c].length});
   var b=new Blob([JSON.stringify(out)],{type:'application/json'}),z=!!window.CompressionStream;
   return (z?pipeZ(b,new CompressionStream('gzip')):Promise.resolve(b)).then(function(f){return as.upload(f,{type:z?'application/gzip':'application/json'}).then(function(u){
     return db.insertNew('backups',[{id:id,data:{at:out.at,by:curUser(),assetId:u.id,size:u.sizeBytes,gz:z,orders:out.data.orders.length,recs:recs}}]).then(function(ad){
       if(ad&&ad.length)return bkPrune(id);return as.delete(u.id)},function(e){
       /* the record may have been written although the answer was lost: delete the file only when it is certain that no record uses it */
-      return refetchBk(id).then(function(b){if(b&&b.assetId!==u.id)return as.delete(u.id)}).catch(function(){}).then(function(){throw e})})})})
+      return refetchBk(id).then(function(b){if(b&&b.assetId!==u.id)return as.delete(u.id)}).catch(function(){}).then(function(){throw e})})})})})
     .catch(function(e){console.error('auto backup',e)}).then(function(){setTimeout(function(){BK.busy=false},3e5)});
 }
 function refetchBk(id){return db.doc('backups/'+id).get()}
@@ -3243,7 +3245,7 @@ function openCard(make,text,name){
   function file(){return new File([blob],name+'.png',{type:'image/png'})}
   function draw(){var t=++turn;blob=null;st.className='small-t';st.textContent='';send.disabled=true;lb.textContent='';[['ar','عربي'],['en','English']].forEach(function(l){lb.appendChild(h('button',{class:'chip',type:'button','aria-pressed':String(lang===l[0]),onclick:function(){lang=l[0];draw()}},l[1]))});
     var F=document.fonts&&document.fonts.load?Promise.all(['700 40px "IBM Plex Sans Arabic"','600 40px "IBM Plex Sans Arabic"','500 40px "IBM Plex Sans Arabic"','700 40px "Reem Kufi"'].map(function(f){return document.fonts.load(f,'أبج ABC 123')})).catch(function(){}):Promise.resolve();
-    Promise.race([F,new Promise(function(r){setTimeout(r,2500)})]).then(function(){if(t!==turn)return;drawCard(make(),lang).toBlob(function(b){if(t!==turn)return;if(!b){st.textContent='تعذر تجهيز الصورة. ابعت النص.';return}blob=b;if(url)URL.revokeObjectURL(url);url=URL.createObjectURL(b);img.src=url;send.disabled=false},'image/png')}).catch(function(){if(t===turn)st.textContent='تعذر تجهيز الصورة. ابعت النص.'})}
+    Promise.race([F,new Promise(function(r){setTimeout(r,2500)})]).then(function(){if(t!==turn)return;drawCard(make(),lang).toBlob(function(b){if(t!==turn)return;if(!b){st.textContent='تعذر تجهيز الصورة. ابعت النص.';return}blob=b;if(url)URL.revokeObjectURL(url);url=openCard.url=URL.createObjectURL(b);img.src=url;send.disabled=false},'image/png')}).catch(function(){if(t===turn)st.textContent='تعذر تجهيز الصورة. ابعت النص.'})}
   function touch(){try{return matchMedia('(pointer:coarse)').matches}catch(e){return false}}
   /* on a computer WhatsApp breaks the emoji of a text that comes from a link, so it goes without them */
   function wa(){var t=text(lang);if(!touch())t=t.replace(/\p{Extended_Pictographic}\uFE0F? */gu,'');window.open('https://wa.me/?text='+encodeURIComponent(t),'_blank','noopener')}
@@ -3259,6 +3261,7 @@ function openCard(make,text,name){
     if(phone){navigator.share({files:[f],text:text(lang)}).catch(function(e){if(!e||e.name!=='AbortError'){save();st.textContent='الصورة اتحفظت على الجهاز. ابعتها من واتساب.'}});return}
     var ok=navigator.clipboard&&window.ClipboardItem?navigator.clipboard.write([new ClipboardItem({'image/png':blob})]):Promise.reject();
     ok.then(function(){steps(true)},function(){save();steps(false)})}
+  if(openCard.url)URL.revokeObjectURL(openCard.url);openCard.url='';
   openModal('ابعته واتساب',h('div',null,lb,img,h('div',{class:'actions'},send,h('button',{class:'btn',type:'button',onclick:save},'⬇ احفظ الصورة'),h('button',{class:'btn',type:'button',onclick:wa},'نص بس'),h('button',{class:'btn',type:'button',onclick:closeModal},'إغلاق')),st));draw();
 }
 /* ===== end WHATSAPP CARD ===== */
@@ -3272,30 +3275,65 @@ function chPerm(){return usingDb&&!!(db&&db.chat)&&myPerm('chat')&&(isMgr()||CHA
 /* staff see the tab once the storage has answered: if its rules do not know the chat yet, nothing broken is shown */
 function mayChat(){return chPerm()&&(isMgr()||CH.ok)}
 function chStart(){if(CH.on||!chPerm())return;CH.on=true;
-  db.chat.listen(function(L){var known={},nw=[],me=myMail();if(!CH.ok){CH.ok=true;if((location.hash||'')==='#chat')fromHash();sched()}CH.L.forEach(function(m){known[m.id]=1});CH.err=false;CH.L=L;
-    if(!CH.first)nw=L.filter(function(m){return !known[m.id]&&m.by!==me&&m.at>CH.seen});CH.first=false;chSee();chDraw();
+  CH.stop=db.chat.listen(function(L){var known={},nw=[],me=myMail();if(!CH.ok){CH.ok=true;if((location.hash||'')==='#chat')fromHash();sched()}CH.L.forEach(function(m){known[m.id]=1});CH.err=false;CH.L=L;
+    if(!CH.first)nw=L.filter(function(m){return !known[m.id]&&m.by!==me&&m.at>CH.seen});var f1=CH.first;CH.first=false;chSee();chDraw();if(f1)pendBack(CH.el);
     if(nw.length&&!chOpen()){var m=nw[nw.length-1],tx=(m.en||m.text||(/^audio\//.test(m.ftype||'')?'🎤 '+mmss(m.dur):'📎 '+(m.fname||'')))+(nw.length>1?' (+'+(nw.length-1)+')':'');feedPop(m.name||m.by,tx,'💬 ',function(){go('chat')});
       if(window.Notification&&Notification.permission==='granted'){var o={body:tx,icon:'icon-192.png',tag:'mx-chat',renotify:true};if(FD.sw)FD.sw.showNotification('💬 '+(m.name||m.by),o).catch(function(){});else try{new Notification('💬 '+(m.name||m.by),o)}catch(x){}}}
-  },function(){CH.err=true;CH.on=false;chDraw()})}
+  },function(){CH.err=true;CH.on=false;chDraw()},CH.max)}
+/* the newest 50 messages are loaded; the older ones when somebody asks */
+function chOlder(){CH.max=300;if(CH.el)CH.keep=CH.el.box.scrollHeight-CH.el.box.scrollTop;if(CH.stop)CH.stop();CH.on=false;chStart()}
+/* what is typed, and texts on their way, are kept on the device for this account: if the phone closes the page they come back */
+var PEND={mine:{}};
+function lsKey(k){return k+':'+myMail()}
+function lsGet(k){try{return localStorage.getItem(lsKey(k))||''}catch(e){return ''}}
+function lsPut(k,v){try{if(v)localStorage.setItem(lsKey(k),v);else localStorage.removeItem(lsKey(k))}catch(e){}}
+function draftSet(t){CH.draft=t;lsPut('mx-chat-draft',t)}
+function pendAll(){try{return JSON.parse(lsGet('mx-chat-pend')||'{}')||{}}catch(e){return {}}}
+function pendSet(o){lsPut('mx-chat-pend',Object.keys(o).length?JSON.stringify(o):'')}
+function pendAdd(t){var o=pendAll(),k=Date.now()+'-'+Math.random().toString(36).slice(2,6);o[k]=t;PEND.mine[k]=1;pendSet(o);return k}
+function pendDel(k){var o=pendAll();delete o[k];pendSet(o)}
+/* texts another page left behind: younger than 45 s may still be on their way from a second tab; one that is already in the chat is dropped */
+function pendBack(E){
+  if(CH.first||!E||!E.el.isConnected)return;var o=pendAll(),o0=pendAll(),me=myMail(),d=CH.draft,n=0,wait=false;
+  Object.keys(o).sort().forEach(function(k){if(PEND.mine[k])return;var t0=parseInt(k,10),t=String(o[k]);
+    if(CH.L.some(function(m){return m.by===me&&m.text===t&&Math.abs(Date.parse(m.at)-t0)<45000})){delete o[k];return}
+    if(Date.now()-t0<45000){wait=true;return}
+    if((d?d.length+1:0)+t.length>2000)return;d=d?d+'\n'+t:t;delete o[k];n++});
+  pendSet(o);if(wait&&!PEND.t)PEND.t=setTimeout(function(){PEND.t=0;pendBack(CH.el)},46000);
+  if(n&&document.activeElement===E.ta&&E.ta.value){pendSet(o0);setTimeout(function(){pendBack(CH.el)},20000);return}
+  if(n){draftSet(d);E.ta.value=d;E.size();E.st.textContent='الرسالة دي ماتأكدش إنها اتبعتت. راجع الشات وابعتها لو مش موجودة.'}
+}
+/* a chat message may point at any stored file: one that an order or a backup uses is never deleted with the message */
+function chShared(id){return !LOADED.docs||!BK.loaded||D.docs.some(function(d){return d.assetId===id})||BK.list.some(function(b){return JSON.stringify(b).indexOf(id)>=0})||CH.L.filter(function(x){return x.file===id}).length>1}
 function chOpen(){return S.tab==='chat'&&!document.hidden}
 function chSee(){if(chOpen()&&CH.L.length){CH.seen=CH.L[CH.L.length-1].at;try{localStorage.setItem('mx-chat-seen',CH.seen)}catch(e){}}
   var me=myMail();CH.n=CH.L.filter(function(m){return m.by!==me&&m.at>CH.seen}).length;[].forEach.call(document.querySelectorAll('.ch-b'),chBadge)}
-function chBadge(b){b.textContent=CH.n>99?'99+':String(CH.n);b.hidden=!CH.n;return b}
+function chBadge(b){b.textContent=CH.n>99?'99+':String(CH.n)+(!CH.max&&CH.n>=45?'+':'');b.hidden=!CH.n;return b}
 document.addEventListener('visibilitychange',function(){if(!document.hidden)chSee()});
 /* an order number inside a message opens that order */
 function chText(t){return String(t||'').split(/(#\d+(?:\.\d+)?|\b\d{4,}\b)/).map(function(p,i){if(!(i%2))return p;var o=orderByNo(p.replace('#',''));return o&&myPerm('show')?h('button',{class:'ch-o',type:'button',onclick:function(){S.vo=o.id;S.voq=o.no;S.voh='';S.tab='show';showPick(o.id)}},'📋 '+o.no):p})}
-function chImg(m,box){function put(u){box.textContent='';var B=CH.el&&CH.el.box;box.appendChild(h('img',{src:u,alt:m.fname||'',onload:function(){if(CH.stick&&B)B.scrollTop=B.scrollHeight}}))}if(CH.img[m.file]){put(CH.img[m.file]);return}
-  fetch('/_blob/'+m.file).then(function(r){if(!r.ok)throw 0;return r.blob()}).then(function(b){put(CH.img[m.file]=URL.createObjectURL(b))}).catch(function(){})}
+/* a photo is loaded once, when it comes near the screen */
+var CHI={io:null,wait:{}};
+function chUrl(id){if(CH.img[id])return Promise.resolve(CH.img[id]);return CHI.wait[id]||(CHI.wait[id]=fetch('/_blob/'+id).then(function(r){if(!r.ok)throw new Error('file');return r.blob()}).then(function(b){delete CHI.wait[id];return CH.img[id]=URL.createObjectURL(b)},function(e){delete CHI.wait[id];throw e}))}
+function chImg(m,box){
+  function put(u){var B=CH.el&&CH.el.box;box.textContent='';box.appendChild(h('img',{src:u,alt:m.fname||'',onload:function(){if(CH.stick&&B)B.scrollTop=B.scrollHeight}}))}
+  if(CH.img[m.file]){put(CH.img[m.file]);return}
+  function go(){chUrl(m.file).then(put,function(){})}
+  if(!window.IntersectionObserver){go();return}
+  if(!CHI.io)CHI.io=new IntersectionObserver(function(L){L.forEach(function(e){if(e.isIntersecting){CHI.io.unobserve(e.target);if(e.target._go)e.target._go()}})},{rootMargin:'300px'});
+  box._go=go;CHI.io.observe(box);
+}
 function chDraw(){
   var E=CH.el;if(!E)return;var box=E.box,me=myMail(),top=box.scrollTop,near=box.scrollHeight-box.scrollTop-box.clientHeight<90||!box.firstChild,day='',who='';
-  CH.stick=near;box.textContent='';if(CH.err)box.appendChild(h('div',{class:'msg'},'الشات مش متاح دلوقتي. حدّث الصفحة.'));
+  CH.stick=near;if(CHI.io)CHI.io.disconnect();box.textContent='';if(CH.err)box.appendChild(h('div',{class:'msg'},'الشات مش متاح دلوقتي. حدّث الصفحة.'));
   if(!CH.L.length&&!CH.err)box.appendChild(h('div',{class:'empty'},CH.first?'جاري التحميل...':h('b',null,'لسه مفيش رسايل. ابدأ انت 👋')));
+  if(CH.L.length>=50&&!CH.max)box.appendChild(h('button',{class:'btn small ch-old',type:'button',onclick:chOlder},'رسايل أقدم'));
   CH.L.forEach(function(m){var d=ldate(m.at),mine=m.by===me,z=0;if(d!==day){day=d;who='';box.appendChild(h('div',{class:'ch-day'},h('span',{class:'num'},d===today()?'النهارده':fd(d))))}
     for(var i=0;i<m.by.length;i++)z=(z*31+m.by.charCodeAt(i))%10;
     var fb=null;if(/^audio\//.test(m.ftype||''))fb=CH.play[m.id]||vcPlayer(m);else if(m.file){fb=h('button',{class:'ch-f','data-noi18n':'',type:'button',onclick:function(){viewDoc({id:m.id,name:m.fname||'file',assetId:m.file,type:m.ftype})}},'📄 '+(m.fname||''));if(/^image\//.test(m.ftype||''))chImg(m,fb)}
     box.appendChild(h('div',{class:'ch-m'+(mine?' me':'')+(who===m.by?' same':''),style:'--c:var(--oc'+z+')'},mine||who===m.by?null:h('b',{class:'ch-w','data-noi18n':'',title:m.by},m.name||m.by),fb,chBody(m,E),
-      h('div',{class:'ch-i'},h('span',{class:'num'},m.wait?'⏳':ltime(m.at)),isMgr()&&!m.wait?delBtn('مسح',function(){db.chat.remove(m.id).then(function(){if(m.file&&as)as.delete(m.file).catch(function(){})},function(){E.st.textContent='ما اتمسحتش. جرّب تاني.'})}):null)));who=m.by});
-  box.scrollTop=near?box.scrollHeight:top;
+      h('div',{class:'ch-i'},h('span',{class:'num'},m.wait?'⏳':ltime(m.at)),isMgr()&&!m.wait?delBtn('مسح',function(){var own=m.file&&as&&!chShared(m.file);db.chat.remove(m.id).then(function(){if(own)as.delete(m.file).catch(function(){})},function(){E.st.textContent='ما اتمسحتش. جرّب تاني.'})}):null)));who=m.by});
+  if(CH.keep&&CH.L.length>50){box.scrollTop=box.scrollHeight-CH.keep;CH.keep=0}else box.scrollTop=near?box.scrollHeight:top;
 }
 /* Arabic <-> English with the translator built into the browser: free, and the text never leaves the device. Where the browser has none, messages go as written. */
 var TRN={ok:'Translator' in window,on:true,t:{}};try{TRN.on=localStorage.getItem('mx-chat-tr')!=='0'}catch(e){}
@@ -3319,7 +3357,10 @@ function mmss(s){s=Math.max(0,Math.round(s));return Math.floor(s/60)+':'+('0'+s%
 /* where the browser cannot write the words itself (phones): the person may send this one recording to Gemini (voice-ai.js), by a button, after recording it */
 var VAI={key:'6Lf6RVEuAAAAAD6T6o8MsFlclTiWAHW08u1AU0vU',team:false}; /* key: the public reCAPTCHA site key; team: false while the manager tries it */
 function vaiOn(){return !!VAI.key&&!!window.MX_FIREBASE&&(isMgr()||VAI.team)}
-function vaiText(b){return Promise.race([import('./voice-ai.js?v=1').then(function(m){return m.toEnglish(b,window.MX_FIREBASE,VAI.key)}),new Promise(function(r,x){setTimeout(function(){x(new Error('timeout'))},45000)})])}
+function vaiText(b){return Promise.race([import('./voice-ai.js?v=2').then(function(m){return m.toEnglish(b,window.MX_FIREBASE,VAI.key)}),new Promise(function(r,x){setTimeout(function(){x(new Error('timeout'))},45000)})])}
+/* typed Arabic, where the browser has no translator of its own: only while the person has the switch on (off at first) */
+function taiOn(){return lsGet('mx-chat-ai')==='1'}
+function taiText(t){return import('./voice-ai.js?v=2').then(function(m){return m.wordsToEnglish(t,window.MX_FIREBASE,VAI.key)}).then(function(r){if(!r)throw new Error('empty');return r})}
 /* host: the box above the writing line; done(blob, seconds, said, english) must return a promise */
 function vcOpen(host,say,done,closed){
   if(VC.on)return;VC.on=true;
@@ -3371,7 +3412,7 @@ function vcOpen(host,say,done,closed){
 }
 /* a voice message is loaded only when somebody plays it */
 function vcPlayer(m){
-  var w=h('div',{class:'vc-p'}),b=h('button',{class:'vc-b',type:'button','aria-label':'شغّل التسجيل',onclick:function(){b.disabled=true;(CH.img[m.file]?Promise.resolve(CH.img[m.file]):fetch('/_blob/'+m.file).then(function(r){if(!r.ok)throw 0;return r.blob()}).then(function(x){return CH.img[m.file]=URL.createObjectURL(x)})).then(function(u){var a=h('audio',{controls:'controls',src:u});w.textContent='';w.appendChild(a);CH.play[m.id]=w;a.addEventListener('play',function(){Object.keys(CH.play).forEach(function(k){var o=CH.play[k].querySelector('audio');if(o&&o!==a)o.pause()})});a.play().catch(function(){})},function(){b.disabled=false;if(CH.el)CH.el.st.textContent='تعذر تحميل التسجيل.'})}},'▶');
+  var w=h('div',{class:'vc-p'}),b=h('button',{class:'vc-b',type:'button','aria-label':'شغّل التسجيل',onclick:function(){b.disabled=true;chUrl(m.file).then(function(u){var a=h('audio',{controls:'controls',src:u});w.textContent='';w.appendChild(a);CH.play[m.id]=w;a.addEventListener('play',function(){Object.keys(CH.play).forEach(function(k){var o=CH.play[k].querySelector('audio');if(o&&o!==a)o.pause()})});a.play().catch(function(){})},function(){b.disabled=false;if(CH.el)CH.el.st.textContent='تعذر تحميل التسجيل.'})}},'▶');
   add(w,[b,h('span',{class:'vc-w','aria-hidden':'true'}),h('span',{class:'num'},mmss(m.dur))]);return w;
 }
 /* ===== end VOICE ===== */
@@ -3382,25 +3423,30 @@ function vChat(){
       fi=h('input',{type:'file',accept:'application/pdf,image/*',style:'display:none','aria-label':'ملف',onchange:function(e){var f=e.target.files&&e.target.files[0];e.target.value='';if(f)attach(f)}}),nb=null;
     var size=function(){ta.style.height='auto';ta.style.height=Math.min(140,ta.scrollHeight+2)+'px'};
     var post=function(m){m.name=String(curUser()||myMail()).slice(0,80);return db.chat.send(m)};
-    var fail=function(){st.textContent='الرسالة ما اتبعتتش. اتأكد من الإنترنت، ولو اتكررت كلّم المدير.'};
-    var say=function(t){st.textContent=t},back=function(t){ta.value=ta.value?ta.value+'\n'+t:t;CH.draft=ta.value;size();fail()};
+    var fail=function(){say('الرسالة ما اتبعتتش. اتأكد من الإنترنت، ولو اتكررت كلّم المدير.')};
+    var cur='',say=function(t){cur=t;st.textContent=t},trN=0,trSaid=function(){return cur==='جاري الترجمة...'||cur.indexOf('أول مرة بس')===0},hush=function(t){if(cur===t)say('')},back=function(t){ta.value=ta.value?ta.value+'\n'+t:t;draftSet(ta.value);size();fail()};
     /* gives the message its English text when it is Arabic and the switch is on; without a translation the message still goes */
-    var withEn=function(m){if(!m.text||!isAr(m.text)||!TRN.on||!TRN.ok)return Promise.resolve(m);say('جاري الترجمة...');return Promise.race([trText(m.text,'en',say),new Promise(function(r,x){setTimeout(function(){TRN.slow=!TRN.rdy;x(new Error('slow'))},TRN.slow&&!TRN.rdy?1500:12000)})]).then(function(r){m.en=r;say('');return m},function(){say('الرسالة اتبعتت من غير ترجمة. الترجمة مش متاحة على الجهاز ده دلوقتي.');return m})};
+    var withEn=function(m){var ai=!TRN.ok&&vaiOn()&&taiOn();if(!m.text||!isAr(m.text)||!(ai||TRN.on&&TRN.ok))return Promise.resolve(m);trN++;say('جاري الترجمة...');return Promise.race([ai?taiText(m.text):trText(m.text,'en',say),new Promise(function(r,x){setTimeout(function(){TRN.slow=!ai&&!TRN.rdy;x(new Error('slow'))},ai?12000:TRN.slow&&!TRN.rdy?1500:12000)})]).then(function(r){trN--;m.en=r;if(!trN&&trSaid())say('');return m},function(){trN--;say('الرسالة اتبعتت من غير ترجمة. الترجمة مش متاحة على الجهاز ده دلوقتي.');return m})};
     var qu=Promise.resolve();/* one after the other, so the order of the messages is kept */
-    var send=function(){var t=ta.value.trim();if(!t)return;ta.value='';CH.draft='';size();st.textContent='';var w=withEn({text:t});CH.q++;qu=qu.then(function(){return w}).then(function(m){CH.q--;post(m).catch(function(){back(t)})});ta.focus();box.scrollTop=box.scrollHeight};
-    var attach=function(f){if(busy)return;var b=noteFileBad(f);if(b){st.textContent=b;return}busy=true;st.textContent='جاري رفع الملف...';var t=ta.value.trim();ta.value='';CH.draft='';size();CH.q++;
-      shrinkImg(f).then(function(g){var ty=EXT[(g.name.split('.').pop()||'').toLowerCase()]||g.type;return as.upload(g,{type:ty}).then(function(u){return withEn({text:t,file:u.id,fname:g.name.slice(0,150),ftype:ty})}).then(post)}).then(function(){busy=false;CH.q--;st.textContent=''},function(){busy=false;CH.q--;back(t)})};
+    /* a photo or a voice message waits for the texts written before it */
+    var after=function(m){return qu.then(function(){return post(m)})};
+    /* a text on its way is also kept on the device: if the phone closes the page, it comes back in the writing line */
+    var send=function(){var t=ta.value.trim();if(!t)return;ta.value='';draftSet('');size();if(!trN)say('');var k=pendAdd(t),w=withEn({text:t});CH.q++;qu=qu.then(function(){return w}).then(function(m){CH.q--;post(m).then(function(){pendDel(k)},function(){pendDel(k);back(t)})});ta.focus();box.scrollTop=box.scrollHeight};
+    var attach=function(f){if(busy)return;var b=noteFileBad(f);if(b){say(b);return}busy=true;say('جاري رفع الملف...');var t=ta.value.trim();ta.value='';draftSet('');size();CH.q++;var pk=t?pendAdd(t):'';
+      shrinkImg(f).then(function(g){var ty=EXT[(g.name.split('.').pop()||'').toLowerCase()]||g.type;return as.upload(g,{type:ty}).then(function(u){return withEn({text:t,file:u.id,fname:g.name.slice(0,150),ftype:ty})}).then(after)}).then(function(){busy=false;CH.q--;if(pk)pendDel(pk);hush('جاري رفع الملف...')},function(){busy=false;CH.q--;if(pk)pendDel(pk);back(t)})};
     ta.addEventListener('click',function(){if(TRN.ok&&TRN.on&&!TRN.t.aren&&uiLang()!=='en')trText('مرحبا','en',function(t){st.textContent=t}).then(function(){st.textContent=''},function(){st.textContent=''})});/* gets the translator ready before the first message */
-    ta.addEventListener('input',function(){CH.draft=ta.value;size()});ta.addEventListener('keydown',function(e){if(e.key==='Enter'&&!e.shiftKey&&!e.isComposing&&!matchMedia('(pointer:coarse)').matches){e.preventDefault();send()}});
+    ta.addEventListener('input',function(){draftSet(ta.value);size()});ta.addEventListener('keydown',function(e){if(e.key==='Enter'&&!e.shiftKey&&!e.isComposing&&!matchMedia('(pointer:coarse)').matches){e.preventDefault();send()}});
     if(window.Notification&&Notification.permission==='default')nb=h('button',{class:'btn small',type:'button',onclick:function(){Notification.requestPermission().then(function(r){if(r==='granted'){feedSw();nb.remove()}else st.textContent='المتصفح رافض الإشعارات. اسمح بيها من إعدادات الموقع.'})}},'🔔 فعّل إشعارات الجهاز ده');
-    var tb=TRN.ok?h('button',{class:'chip',type:'button','aria-pressed':String(TRN.on),title:'اللي تكتبه بالعربي يظهر بالإنجليزي للكل، والعربي تحته',onclick:function(){TRN.on=!TRN.on;tb.setAttribute('aria-pressed',String(TRN.on));try{localStorage.setItem('mx-chat-tr',TRN.on?'1':'0')}catch(e){}}},'🌐 عربي ← إنجليزي'):null;
+    var tb=TRN.ok?h('button',{class:'chip',type:'button','aria-pressed':String(TRN.on),title:'اللي تكتبه بالعربي يظهر بالإنجليزي للكل، والعربي تحته',onclick:function(){TRN.on=!TRN.on;tb.setAttribute('aria-pressed',String(TRN.on));try{localStorage.setItem('mx-chat-tr',TRN.on?'1':'0')}catch(e){}}},'🌐 عربي ← إنجليزي'):vaiOn()?h('button',{class:'chip',type:'button','aria-pressed':String(taiOn()),onclick:function(){var on=!taiOn();lsPut('mx-chat-ai',on?'1':'');tb.setAttribute('aria-pressed',String(on));
+      st.textContent=on?'✓ اللي تكتبه بالعربي هيتترجم بخدمة Gemini من Google. اقفلها لو هتكتب أسعار أو مرتبات أو بيانات عملاء.':'الترجمة مقفولة. رسايلك هتتبعت زي ما هي.'}},'🌐 عربي ← إنجليزي'):null;
     var vb=h('div',{class:'vc',hidden:true}),mic=vcCan()?h('button',{class:'btn ch-a',type:'button',title:'سجّل رسالة صوت','aria-label':'سجّل رسالة صوت',onclick:function(){mic.disabled=true;vcOpen(vb,say,function(b,secs,said,en){
-      var ex=/mp4/.test(b.type)?'m4a':/ogg/.test(b.type)?'ogg':'webm';CH.q++;return (b.up||(b.up=as.upload(b,{type:b.type}).catch(function(e){b.up=null;throw e}))).then(function(u){return post({text:said.slice(0,2000),en:en,file:u.id,fname:'voice.'+ex,ftype:b.type,dur:Math.round(secs)})}).then(function(){CH.q--},function(e){CH.q--;throw e})},function(){mic.disabled=false})}},'🎤'):null;
+      var ex=/mp4/.test(b.type)?'m4a':/ogg/.test(b.type)?'ogg':'webm';CH.q++;return (b.up||(b.up=as.upload(b,{type:b.type}).catch(function(e){b.up=null;throw e}))).then(function(u){return after({text:said.slice(0,2000),en:en,file:u.id,fname:'voice.'+ex,ftype:b.type,dur:Math.round(secs)})}).then(function(){CH.q--},function(e){CH.q--;throw e})},function(){mic.disabled=false})}},'🎤'):null;
     var el=h('section',{class:'panelbox ch'},h('div',{class:'bar ch-h'},h('h2',{class:'sec'},'💬 شات الفريق'),h('span',{class:'sp'}),tb,nb),box,st,vb,h('div',{class:'ch-c'},mic,h('button',{class:'btn ch-a',type:'button',title:'ابعت صورة أو PDF','aria-label':'ابعت صورة أو PDF',onclick:function(){fi.click()}},'📎'),fi,ta,h('button',{class:'btn primary ch-s',type:'button',onclick:send},'ابعت')));
     box.addEventListener('scroll',function(){CH.stick=box.scrollHeight-box.scrollTop-box.clientHeight<90},{passive:true});
+    if(!CH.draft)CH.draft=lsGet('mx-chat-draft');
     CH.el={el:el,box:box,st:st,ta:ta,size:size};
   }
-  setTimeout(function(){var E=CH.el;if(!E.el.isConnected)return;if(E.ta.value!==CH.draft){E.ta.value=CH.draft;E.size()}chStart();chSee();chDraw();topScroll();E.el.scrollIntoView({block:'start'});E.box.scrollTop=E.box.scrollHeight},0);
+  setTimeout(function(){var E=CH.el;if(!E.el.isConnected)return;if(E.ta.value!==CH.draft){E.ta.value=CH.draft;E.size()}chStart();chSee();chDraw();pendBack(E);topScroll();E.el.scrollIntoView({block:'start'});E.box.scrollTop=E.box.scrollHeight},0);
   return CH.el.el;
 }
 /* ===== end CHAT ===== */
@@ -3477,7 +3523,7 @@ function vShow(){
       pl.slice(0,12).map(function(p){return h('div',{class:'vo-d'},h('span',{class:'num'},fd(p[0])),h('b',{class:'num'},fq(p[2])+' قطعة'),h('span',{class:'small-t','data-noi18n':''},p[1]),flag(p[3]==='late'?'متأخرة':'جاية',p[3]==='late'?'late':'soon'))}),
       !dl2.length&&!pl.length?h('div',{class:'small-t'},'لسه مفيش تسليمات.'):null),
     h('section',{class:'panelbox'},h('h2',{class:'sec'},'الملفات'),fs.length?fs.slice(0,15).map(function(d){return h('div',{class:'vo-d'},h('span',{class:'nt-n','data-noi18n':''},d.name),h('button',{class:'btn small',type:'button',onclick:function(){viewDoc(d)}},'عرض'))}):h('div',{class:'small-t'},'مفيش ملفات.'),
-      h('div',{class:'actions'},waBtn(function(){openCard(function(){return orderCard(V.by[o.id]||x)},function(l){return showText(V.by[o.id]||x,l)},'PDO_'+String(o.no).replace(/[^\w.-]/g,'_'))}),mayChat()?h('button',{class:'btn',type:'button',onclick:function(){CH.draft=/^\s*(#\S+)?\s*$/.test(CH.draft)?'#'+o.no+' ':CH.draft.replace(/\s*$/,'')+' #'+o.no+' ';go('chat');setTimeout(function(){if(CH.el)CH.el.ta.focus()},60)}},'💬 اكتب عنه في الشات'):null,h('button',{class:'btn',type:'button',onclick:function(){(navigator.clipboard?navigator.clipboard.writeText(showText(x)):Promise.reject()).then(function(){msg.textContent='✓ اتنسخ'},function(){msg.textContent='تعذر النسخ'})}},'نسخ'),msg)));
+      h('div',{class:'actions'},waBtn(function(){openCard(function(){return orderCard(V.by[o.id]||x)},function(l){return showText(V.by[o.id]||x,l)},'PDO_'+String(o.no).replace(/[^\w.-]/g,'_'))}),mayChat()?h('button',{class:'btn',type:'button',onclick:function(){draftSet(/^\s*(#\S+)?\s*$/.test(CH.draft)?'#'+o.no+' ':CH.draft.replace(/\s*$/,'')+' #'+o.no+' ');go('chat');setTimeout(function(){if(CH.el)CH.el.ta.focus()},60)}},'💬 اكتب عنه في الشات'):null,h('button',{class:'btn',type:'button',onclick:function(){(navigator.clipboard?navigator.clipboard.writeText(showText(x)):Promise.reject()).then(function(){msg.textContent='✓ اتنسخ'},function(){msg.textContent='تعذر النسخ'})}},'نسخ'),msg)));
   return [h('div',{class:'vo-top'},qi,box),body];
 }
 /* ===== end ORDER VIEW ===== */
@@ -4769,7 +4815,7 @@ function makeBackup(msg){
   return docs.reduce(function(pr,d,i){return pr.then(function(){
     if(!d.assetId)return;if(msg)msg.textContent='جاري تجهيز الملفات '+(i+1)+'/'+docs.length+'...';
     return blobOf(d.assetId).then(function(b){return b64(b).then(function(x){out.files[d.assetId]={type:b.type||d.type||'',data:x}})}).catch(function(){miss++});
-  })},Promise.resolve()).then(function(){
+  })},fullLog().then(function(){out.data.log=(D.log||[]).slice()})).then(function(){
     var name='METAPLEX_backup_'+today()+'.json';
     return dl.save({filename:name,data:new Blob([JSON.stringify(out)],{type:'application/json'})}).then(function(){
       try{localStorage.setItem('mx-lastbackup',new Date().toISOString())}catch(e){}
@@ -4781,7 +4827,7 @@ function makeBackup(msg){
   }).catch(function(){if(msg)msg.textContent='تعذر حفظ النسخة.'});
 }
 function restoreBackup(file,msg){
-  return file.text().then(function(t){var j=JSON.parse(t);if(!j||j.app!=='metaplex-steel'||!j.data)throw new Error('bad');return j}).then(function(j){
+  return file.text().then(function(t){var j=JSON.parse(t);if(!j||j.app!=='metaplex-steel'||!j.data)throw new Error('bad');return fullLog().then(function(){return j},function(){throw new Error('net')})}).then(function(j){
     var cnt={},files=j.files||{},have={};COLS.forEach(function(c){(D[c]||[]).forEach(function(r){have[c+'/'+r.id]=1})});
     /* safety: skip records with no id, ids repeated inside the file, and an order whose number already exists under another id (plus its records), so a restore can never create a duplicate order */
     var nos={},skipO={},skipped=0,shut={},nlock=0;D.orders.forEach(function(o){var k=normNo(o.no);if(k)nos[k]=o.id;if(isLocked(o))shut[o.id]=1});
@@ -4805,7 +4851,7 @@ function restoreBackup(file,msg){
     if(msg)msg.textContent='جاري الاسترجاع...';BULK=!usingDb;
     var sk=(skipped?' اتساب '+skipped+' سجل (رقم أوردر موجود قبل كده تحت سجل تاني، أو سجل من غير رقم).':'')+(nlock?' 🔒 اتساب '+nlock+' سجل تبع أوردرات مقفولة (افتح الأوردر الأول لو محتاجهم).':'');
     return jobs.then(endBulk,function(e){endBulk();throw e}).then(function(){logAct('backup.restore','','استرجاع من نسخة احتياطية: '+(file.name||'')+' · السجلات اللي رجعت: '+added,Object.keys(cnt).map(function(c){return c+': '+cnt[c]}).concat(nf?['ملفات: '+nf]:[]).concat(nmiss?['ملفات ناقصة: '+nmiss]:[]).concat(skipped?['اتساب: '+skipped]:[]).concat(nlock?['اتساب (أوردرات مقفولة): '+nlock]:[]));if(msg)msg.textContent=(added?'✓ اترجع '+added+' سجل'+(cnt.orders?' ('+cnt.orders+' أوردر)':'')+(nf?' و'+nf+' ملف':'')+'. البيانات اللي كانت موجودة فضلت زي ما هي.':'كل اللي في النسخة موجود أصلًا. مفيش حاجة اتغيرت.')+(nmiss?' ⚠ '+nmiss+' ملف مكانش في النسخة أو تعذر حفظه (السجل اترجع من غيره).':'')+(ngone?' ⚠ '+ngone+' ملف مش موجود في التخزين، فما اترجعش.':'')+sk;render()});
-  }).catch(function(){if(msg)msg.textContent='الملف ده مش نسخة احتياطية من السيستم ده.'});
+  }).catch(function(e){if(msg)msg.textContent=e&&e.message==='net'?'تعذر تحميل السجل القديم. جرّب تاني بعد شوية.':'الملف ده مش نسخة احتياطية من السيستم ده.'});
 }
 function openBackup(){
   var msg=h('div',{class:'msg',role:'status',style:'color:inherit'}),lb=lastBackup();
@@ -5392,6 +5438,9 @@ Object.assign(FULL,{"🌐 ترجم": "🌐 Translate", "🌐 عربي ← إنج
 Object.assign(FULL,{"✓ الصورة اتنسخت": "✓ Picture copied", "✓ الصورة اتحفظت على الجهاز": "✓ Picture saved on the device", "1. افتح واتساب:": "1. Open WhatsApp:", "برنامج واتساب": "WhatsApp program", "2. اختار الشخص أو الجروب.": "2. Choose the person or the group.", "3. دوس Ctrl+V، هتظهر الصورة، ودوس إرسال.": "3. Press Ctrl+V, the picture appears, then press Send.", "3. اسحب الصورة من التنزيلات على الشات، ودوس إرسال.": "3. Drag the picture from Downloads into the chat, then press Send."});
 Object.assign(FULL,{"اسمح للمتصفح يستخدم الميكروفون.": "Allow the browser to use the microphone.", "بيسجّل": "Recording", "■ خلّصت": "■ Done", "المتصفح رافض الميكروفون. اسمح بيه من إعدادات الموقع.": "The browser refuses the microphone. Allow it in the site settings.", "مفيش ميكروفون شغال على الجهاز ده.": "No working microphone on this device.", "التسجيل قصير أوي. جرّب تاني.": "The recording is too short. Try again.", "الكلام بالإنجليزي": "The words in English", "اكتب الكلام بالإنجليزي (اختياري)": "Type the words in English (optional)", "جاري الإرسال...": "Sending...", "التسجيل ما اتبعتش. اتأكد من الإنترنت وجرّب تاني.": "The recording was not sent. Check the internet and try again.", "سجّل تاني": "Record again", "امسح": "Discard", "الكلام ما اتكتبش. اكتبه بنفسك أو ابعت الصوت بس.": "The words were not written. Type them, or send the voice only.", "هتتكلم": "You will speak", "حوّل الكلام لكتابة إنجليزي": "Turn the words into English text", "🎤 ابدأ": "🎤 Start", "الكتابة بتتم بخدمة الصوت بتاعة المتصفح (Google). لو شلت العلامة، الصوت بيتحفظ في السيستم بس.": "The words are written by the browser's voice service (Google). Without the tick, the voice is kept only in the system.", "شغّل التسجيل": "Play the recording", "تعذر تحميل التسجيل.": "Could not load the recording.", "سجّل رسالة صوت": "Record a voice message"});
 Object.assign(FULL,{"✍ حوّله لكتابة إنجليزي": "✍ Turn it into English text", "جاري كتابة الكلام بالإنجليزي...": "Writing the words in English...", "مفيش كلام واضح في التسجيل.": "No clear speech in the recording.", "راجع الكلام والأرقام قبل ما تبعت.": "Check the words and the numbers before sending.", "الكتابة ما اشتغلتش. ابعت الصوت بس أو جرّب تاني.": "The text did not work. Send the voice only, or try again.", "التسجيل ده هيروح لخدمة Gemini من Google. ماتعملهاش لو فيه أسعار أو مرتبات أو بيانات عملاء.": "This recording goes to Google's Gemini service. Do not use it if it has prices, salaries or client details."});
+Object.assign(FULL,{"✓ اللي تكتبه بالعربي هيتترجم بخدمة Gemini من Google. اقفلها لو هتكتب أسعار أو مرتبات أو بيانات عملاء.": "✓ What you write in Arabic will be translated by Google's Gemini service. Turn it off before writing prices, salaries or client details.", "الترجمة مقفولة. رسايلك هتتبعت زي ما هي.": "Translation is off. Your messages go as written."});
+Object.assign(FULL,{"الرسالة دي ماتأكدش إنها اتبعتت. راجع الشات وابعتها لو مش موجودة.":"This message was not confirmed as sent. Check the chat, and send it if it is not there."});
+Object.assign(FULL,{"رسايل أقدم":"Older messages"});
 Object.assign(FULL,{"💬 الشات": "💬 Chat", "الشات": "Chat", "💬 شات الفريق": "💬 Team chat", "لسه مفيش رسايل. ابدأ انت 👋": "No messages yet. Start the conversation 👋", "جاري التحميل...": "Loading...", "الشات مش متاح دلوقتي. حدّث الصفحة.": "The chat is not available now. Refresh the page.", "الشات مش مفتوح للحساب ده": "The chat is not open for this account", "الشات بيشتغل على السيستم المشترك بس": "The chat works only on the shared system", "اكتب رسالة...": "Write a message...", "رسالة": "Message", "الرسالة ما اتبعتتش. اتأكد من الإنترنت، ولو اتكررت كلّم المدير.": "Message not sent. Check the internet; if it happens again, tell the manager.", "ما اتمسحتش. جرّب تاني.": "Not deleted. Try again.", "🔔 فعّل إشعارات الجهاز ده": "🔔 Turn on notifications on this device", "ابعت صورة أو PDF": "Send a photo or PDF", "ابعت": "Send", "💬 اكتب عنه في الشات": "💬 Write about it in the chat", "الكارت اللي هيتبعت": "The card to be sent", "تعذر تجهيز الصورة. ابعت النص.": "Could not prepare the picture. Send the text.", "الصورة اتحفظت على الجهاز. ابعتها من واتساب.": "The picture is saved on the device. Send it from WhatsApp.", "✓ الصورة اتنسخت. اختار الشات في واتساب والزقها بـ Ctrl+V.": "✓ Picture copied. Choose the chat in WhatsApp and paste it with Ctrl+V.", "⬇ احفظ الصورة": "⬇ Save picture", "نص بس": "Text only", "اتسلّم من كل رسمة": "Delivered per drawing", "ملف": "File", "ابعته واتساب": "Send on WhatsApp"});
 Object.assign(FULL,{"🏭 تسجيل الإنتاج":"🏭 Record production","🔥 تسجيل الجلفنة (إرسال ورجوع)":"🔥 Record galvanizing (send and return)","🚚 تسجيل التسليم":"🚚 Record delivery","📦 المخزن والخامات":"📦 Store and materials","👁 عرض الأوردر (مشاهدة بس)":"👁 Order view (view only)","✓ اختار الكل":"✓ Select all","👑 مدير: كل السيستم (أوردرات وتعديل ومسح وتقارير)":"👑 Manager: the whole system (orders, editing, deleting, reports)","الشخص ده موجود في القايمة بالفعل. دي صلاحياته، عدّلها واحفظ.":"This person is already on the list. These are their permissions; change them and save.","✎ الصلاحيات":"✎ Permissions","تعديل صلاحيات موظف":"Edit a person's permissions","احفظ الصلاحيات":"Save permissions","إلغاء التعديل":"Cancel editing","الصلاحيات":"Permissions","اختار صلاحية واحدة على الأقل.":"Choose at least one permission.","✓ اتحفظ. هيظهر عنده لما يفتح السيستم تاني.":"✓ Saved. It takes effect the next time they open the system.","اللي مش في القايمة دي مايقدرش يفتح السيستم. اختار لكل واحد اللي يشوفه ويسجّله. محدش غير المدير يقدر يمسح أو يعدّل الأوردرات.":"Anyone not on this list cannot open the system. Choose what each person can see and record. Only a manager can delete or edit orders."});
 Object.assign(FULL,{"👁 يشوف تابة عرض الأوردر": "👁 Can see the Order view tab", "اضغط عشان تفتحها أو تقفلها للشخص ده": "Click to turn it on or off for this person", "👁 عرض الأوردر ✓": "👁 Order view ✓", "👁 عرض الأوردر ✕": "👁 Order view ✕", "🔑 تغيير صلاحية موظف": "🔑 Change a person's access"});
