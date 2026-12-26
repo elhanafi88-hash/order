@@ -9,7 +9,6 @@
 (function () {
   'use strict';
   function TM(t) { return window.__trMsg ? window.__trMsg(t) : t; }
-  function onlyEn() { try { return (JSON.parse(localStorage.getItem('mx-ui') || '{}').lang) === 'en'; } catch (e) { return false; } }
 
   function p2(v) { return String(v).padStart(2, '0'); }
   function today() {

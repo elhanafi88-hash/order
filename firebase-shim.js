@@ -112,7 +112,7 @@
     if (!bar) return;
     var b;
     if (user) {
-      b = el("button", { class: "chip", type: "button", text: "خروج (" + SH.email + ")", on: { click: function () { auth.signOut(); } } });
+      b = el("button", { class: "chip", type: "button", on: { click: function () { auth.signOut(); } } }, [el("span", { text: "خروج" }), el("span", { "data-noi18n": "", text: " (" + SH.email + ")" })]);
       if (SH.denied) { document.body.classList.add("mx-readonly"); showDenied(); }
     } else {
       b = el("button", { class: "chip", type: "button", text: "🔒 دخول الموظفين", on: { click: openLogin } });
