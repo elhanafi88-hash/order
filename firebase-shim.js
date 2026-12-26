@@ -44,7 +44,7 @@
       /* check once that this account may read the data, so a refused account gets a clear message */
       var mail = SH.email.toLowerCase();
       SH.owner = mail === OWNER;
-      (SH.owner ? Promise.resolve("manager") : C("staff").doc(mail).get().then(function (s) { if (!s.exists) return ""; SH.p = permsOf(s.data()); return s.data().role || ""; })).then(function (role) {
+      (SH.owner ? Promise.resolve("manager") : C("staff").doc(mail).get().then(function (s) { if (!s.exists) return ""; SH.p = permsOf(s.data()); SH.name = s.data().name || ""; return s.data().role || ""; })).then(function (role) {
         SH.role = role;
         if (role !== "manager" && !ROLE_PAGE[role]) { SH.denied = true; readyRes(u); return; }
         /* workshop and store accounts always open their own page */
@@ -260,6 +260,26 @@
     list: function () { return C("staff").get().then(function (s) { return s.docs.map(function (d) { return Object.assign({ id: d.id }, d.data()); }); }); },
     set: function (email, o) { return wrap(function () { return C("staff").doc(email).set({ role: o.role, name: o.name || "", p: o.p || [], show: o.show !== false, at: o.at || new Date().toISOString() }); }); },
     remove: function (email) { return wrap(function () { return C("staff").doc(email).delete(); }); }
+  };
+
+  /* the team chat: o_chat/{id} = { by, name, text, en? (its English), at (server time), file?, fname?, ftype? }. The rules check that "by" and "name" are the sender's own. */
+  db.chat = {
+    listen: function (cb, onErr) {
+      return C("chat").orderBy("at", "desc").limit(300).onSnapshot({ includeMetadataChanges: true }, function (snap) {
+        cb(snap.docs.map(function (d) {
+          var v = d.data({ serverTimestamps: "estimate" }), t = v.at && v.at.toDate ? v.at.toDate() : new Date();
+          return { id: d.id, by: String(v.by || ""), name: String(v.name || ""), text: String(v.text || ""), en: String(v.en || ""), file: v.file || "", fname: v.fname || "", ftype: v.ftype || "", at: t.toISOString(), wait: !!(d.metadata && d.metadata.hasPendingWrites) };
+        }).reverse());
+      }, onErr);
+    },
+    send: function (m) {
+      if (!user) return needLogin();
+      var o = { by: SH.email.toLowerCase(), name: SH.name || m.name || "", text: m.text || "", at: firebase.firestore.FieldValue.serverTimestamp() };
+      if (m.en) o.en = m.en;
+      if (m.file) { o.file = m.file; o.fname = m.fname || ""; o.ftype = m.ftype || ""; }
+      return wrap(function () { return C("chat").doc(uid()).set(o); });
+    },
+    remove: function (id) { return wrap(function () { return C("chat").doc(id).delete(); }); }
   };
 
   /* the whole activity log (older than the first LOG_DAYS days too); resolves when it is in the page */
