@@ -993,9 +993,10 @@ function openItemEdit(oid,iid){
     if(lockStop(cur))return;
     if((cur.updatedAt||'')!==(o.updatedAt||'')){bad(CONFLICT_MSG);return}
     var name=nm.value.replace(/\s+/g,' ').trim(),qty=Number(q.value),f=fi.files&&fi.files[0],reason=why.value.trim(),was0=c.it;
+    if(name===String(was0.name||'').replace(/\s+/g,' ').trim())name=was0.name;/* the name was not touched: keep it exactly */
     if(!name){bad('اكتب اسم الرسمة.');return}
     if(!(qty>0)||!isFinite(qty)){bad('اكتب كمية أكبر من صفر.');return}
-    if(cur.items.some(function(i){return i.id!==iid&&normNm(i.name)===normNm(name)})){bad('فيه رسمة تانية بنفس الاسم في الأوردر ده.');return}
+    if(name!==was0.name&&cur.items.some(function(i){return i.id!==iid&&normNm(i.name)===normNm(name)})){bad('فيه رسمة تانية بنفس الاسم في الأوردر ده.');return}
     var ch=name!==was0.name||qty!==n(was0.qty)||fs.value!==finOf(was0);
     if(!ch&&!f){bad('مفيش حاجة اتغيرت.');return}
     if(qty<c.deliv){bad('اتسلّم منها '+fq(c.deliv)+' قطعة، فالكمية ماينفعش تقل عن كده.');return}
@@ -1017,14 +1018,16 @@ function openItemEdit(oid,iid){
     onSaved(persist('orders',ob,{expect:cur.updatedAt||''}),function(ok){
       if(!ok){busy=false;btn.disabled=false;bad('ما اتحفظش. اقفل الشاشة وافتحها وجرّب تاني.');return}
       logOrder(cur,ob,'تعديل رسمة '+was0.name,['السبب: '+reason,f?'ملف جديد: '+f.name:null].filter(Boolean));
-      if(!f){closeModal();notice('✓ اتعدّلت الرسمة '+name+' في أوردر '+cur.no+'.');return}
+      if(!f){done();notice('✓ اتعدّلت الرسمة '+name+' في أوردر '+cur.no+'.');return}
       as.upload(f,{type:ty}).then(function(r){
         var rec={id:newId(),orderId:oid,itemId:iid,kind:'drawing',rev:true,note:reason,name:f.name,assetId:r.id,size:r.sizeBytes,type:r.contentType,date:today(),createdAt:new Date().toISOString()};
-        D.docs.push(rec);logFile(rec);return persist('docs',rec);
-      }).then(function(k){if(k===false)throw new Error('doc');closeModal();notice('✓ اتعدّلت الرسمة '+name+' في أوردر '+cur.no+'، والملف الجديد اترفع.')})
-      .catch(function(){closeModal();notice('⚠ التعديل اتحفظ، بس الملف الجديد ما اترفعش. ارفعه من زرار 📎 ملف.')});
+        return persist('docs',rec).then(function(k){if(k===false)throw new Error('doc');logFile(rec)});
+      }).then(function(){done();notice('✓ اتعدّلت الرسمة '+name+' في أوردر '+cur.no+'، والملف الجديد اترفع.')})
+      .catch(function(){done();notice('⚠ التعديل اتحفظ، بس الملف الجديد ما اترفعش. ارفعه من زرار 📎 ملف.')});
     });
   }
+  /* the user may have opened something else while the file was uploading: close only this form */
+  function done(){if(btn.isConnected)closeModal()}
   var ed=(it.edits||[]).slice().reverse();
   openModal('✏ تعديل الرسمة: '+o.no+' · '+it.name,h('div',null,
     c&&(c.prod||c.sent||c.deliv)?h('div',{class:'small-t'},'عليها دلوقتي: اتنتج '+fq(c.prod)+' · راح الجلفنة '+fq(c.sent)+' · اتسلّم '+fq(c.deliv)):null,
