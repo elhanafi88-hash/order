@@ -434,7 +434,7 @@ function matPill(k){var m=MS[k];return h('span',{class:'pill',style:'--c:var(--s
 function matCell(x){return h('div',null,matPill(x.matSt),h('div',{class:'small-t num'},x.started?'بدأ '+fd(x.started):(x.closed?'':'بدء متوقع '+fd(x.start))))}
 function dueCell(x){return h('div',{class:'num'},fd(x.o.due),(!x.closed&&x.est&&!x.t.ready&&!x.t.deliv)?h('div',{class:'small-t auto'},'مقترح '+fd(x.est)):null)}
 var DIVS=[['steel','حديد'],['bracket','BRACKET (ألومنيوم / استانلس / اكسسوارات)']];
-var OWNERS={steel:['MUHAMMED SHAMEEJ','HANY AHMED'],bracket:['ATHIRESH KARAYI']};
+var OWNERS={steel:['MUHAMMED SHAMEEJ','HANY AHMED','RAMESH KOMIRALA POTTU'],bracket:['ATHIRESH KARAYI','RAMESH KOMIRALA POTTU']};
 function divOf(o){return (o&&o.division)||'steel'}
 function isBr(o){return divOf(o)==='bracket'}
 function dTag(o){return o?h('span',{class:'dtag '+(isBr(o)?'br':'st')},isBr(o)?'BRACKET':'حديد'):null}
