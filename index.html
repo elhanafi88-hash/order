@@ -3317,7 +3317,7 @@ function vcCan(){return !!(navigator.mediaDevices&&navigator.mediaDevices.getUse
 function vcSR(){var phone=false;try{phone=matchMedia('(pointer:coarse)').matches}catch(e){}return phone?null:(window.SpeechRecognition||window.webkitSpeechRecognition||null)}
 function mmss(s){s=Math.max(0,Math.round(s));return Math.floor(s/60)+':'+('0'+s%60).slice(-2)}
 /* where the browser cannot write the words itself (phones): the person may send this one recording to Gemini (voice-ai.js), by a button, after recording it */
-var VAI={key:'',team:false}; /* key: the public reCAPTCHA site key; team: false while the manager tries it */
+var VAI={key:'6Lf6RVEuAAAAAD6T6o8MsFlclTiWAHW08u1AU0vU',team:false}; /* key: the public reCAPTCHA site key; team: false while the manager tries it */
 function vaiOn(){return !!VAI.key&&!!window.MX_FIREBASE&&(isMgr()||VAI.team)}
 function vaiText(b){return Promise.race([import('./voice-ai.js?v=1').then(function(m){return m.toEnglish(b,window.MX_FIREBASE,VAI.key)}),new Promise(function(r,x){setTimeout(function(){x(new Error('timeout'))},45000)})])}
 /* host: the box above the writing line; done(blob, seconds, said, english) must return a promise */
