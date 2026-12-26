@@ -8,15 +8,22 @@ rules_version = '2';
 //   store:   reads the data; changes the store and the order materials
 //   both:    shop and store together
 //   view:    reads the data only (project managers); its sign-in is written in the log
+//   inside shop / store / both, the list "p" narrows it to the chosen permissions
 //   shop, store and both can add files (delivery notes), but not change or delete them
 service cloud.firestore {
   match /databases/{database}/documents {
     function signed() { return request.auth != null && request.auth.token.email_verified == true; }
     function mail() { return request.auth.token.email.lower(); }
     function owner() { return signed() && mail() == 'elhanafi88@gmail.com'; }
-    function role() { return get(/databases/$(database)/documents/o_staff/$(mail())).data.role; }
+    function me() { return get(/databases/$(database)/documents/o_staff/$(mail())).data; }
+    function role() { return me().role; }
     function manager() { return owner() || (signed() && role() == 'manager'); }
     function staff() { return owner() || (signed() && role() in ['manager', 'shop', 'store', 'both', 'view']); }
+
+    function worker() { return signed() && role() in ['shop', 'store', 'both']; }
+    // one permission of the person's list "p" (prod, galv, deliv, store, show); a row saved before the list existed goes by its role.
+    // "show" only decides which screen opens: every person on the list can read the data.
+    function can(k) { return worker() && (('p' in me()) ? (k in me().p) : (role() == 'both' || role() == (k == 'store' ? 'store' : 'shop'))); }
 
     match /o_staff/{email} {
       allow read: if owner() || (signed() && mail() == email);
@@ -29,17 +36,16 @@ service cloud.firestore {
     match /{col}/{id} {
       allow read: if col.matches('o_.*') && !(col in ['o_staff', 'o_backups']) && staff();
       allow write: if col.matches('o_.*') && !(col in ['o_staff', 'o_backups']) && manager();
-      allow create: if (col in ['o_prod', 'o_galv', 'o_deliv', 'o_log'] && signed() && role() in ['shop', 'both'])
-                    || (col in ['o_stock', 'o_log'] && signed() && role() in ['store', 'both'])
-                    || (col in ['o_docs', 'o_blobs'] && signed() && role() in ['shop', 'store', 'both'])
-                    || (col == 'o_log' && signed() && role() == 'view');
-      allow update: if (col == 'o_galv' && signed() && role() in ['shop', 'both'])
-                    || (col in ['o_stock', 'o_mats'] && signed() && role() in ['store', 'both']);
+      allow create: if (col == 'o_prod' && can('prod')) || (col == 'o_galv' && can('galv')) || (col == 'o_deliv' && can('deliv'))
+                    || (col == 'o_stock' && can('store'))
+                    || (col in ['o_docs', 'o_blobs'] && worker())
+                    || (col == 'o_log' && signed() && role() in ['shop', 'store', 'both', 'view']);
+      allow update: if (col == 'o_galv' && can('galv')) || (col in ['o_stock', 'o_mats'] && can('store'));
     }
     // parts of large files: o_blobs/{id}/c/{n}
     match /o_blobs/{id}/c/{part} {
       allow read: if staff();
-      allow create: if signed() && role() in ['shop', 'store', 'both'];
+      allow create: if worker();
       allow write: if manager();
     }
   }
