@@ -25,7 +25,7 @@ service cloud.firestore {
     // "show" only decides which screen opens: every person on the list can read the data.
     function can(k) { return worker() && (('p' in me()) ? (k in me().p) : (role() == 'both' || role() == (k == 'store' ? 'store' : 'shop'))); }
 
-    function chatter() { return signed() && role() in ['shop', 'store', 'both', 'view'] && ('p' in me()) && ('chat' in me().p); }
+    function chatter() { return signed() && role() in ['shop', 'store', 'both', 'view'] && (!('p' in me()) || 'chat' in me().p); }
 
     match /o_staff/{email} {
       allow read: if owner() || (signed() && mail() == email);
@@ -40,16 +40,16 @@ service cloud.firestore {
       allow write: if col.matches('o_.*') && !(col in ['o_staff', 'o_backups', 'o_chat']) && manager();
       allow create: if (col == 'o_prod' && can('prod')) || (col == 'o_galv' && can('galv')) || (col == 'o_deliv' && can('deliv'))
                     || (col == 'o_stock' && can('store'))
-                    || (col in ['o_docs', 'o_blobs'] && worker())
+                    || (col in ['o_docs', 'o_blobs'] && worker()) || (col == 'o_blobs' && chatter())
                     || (col == 'o_log' && signed() && role() in ['shop', 'store', 'both', 'view']);
       allow update: if (col == 'o_galv' && can('galv')) || (col in ['o_stock', 'o_mats'] && can('store'));
     }
-    // team chat: only people with the "chat" permission; everybody writes under their own email and name; nobody edits, a manager deletes
+    // team chat: everybody on the list, unless "chat" is not in their list p; everybody writes under their own email and name; nobody edits, a manager deletes
     match /o_chat/{id} {
       allow read: if manager() || chatter();
       allow create: if (owner() || ((signed() && role() == 'manager' || chatter()) && request.resource.data.name == me().get('name', request.resource.data.name)))
                     && request.resource.data.by == mail() && request.resource.data.at == request.time
-                    && request.resource.data.keys().hasOnly(['by', 'name', 'text', 'en', 'at', 'file', 'fname', 'ftype'])
+                    && request.resource.data.keys().hasOnly(['by', 'name', 'text', 'en', 'at', 'file', 'fname', 'ftype', 'dur'])
                     && request.resource.data.text is string && request.resource.data.text.size() <= 2000
                     && request.resource.data.get('en', '') is string && request.resource.data.get('en', '').size() <= 4000;
       allow delete: if manager();
@@ -57,7 +57,7 @@ service cloud.firestore {
     // parts of large files: o_blobs/{id}/c/{n}
     match /o_blobs/{id}/c/{part} {
       allow read: if staff();
-      allow create: if worker();
+      allow create: if worker() || chatter();
       allow write: if manager();
     }
   }

@@ -18,7 +18,7 @@
 <script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-app-compat.js"></script>
 <script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-auth-compat.js"></script>
 <script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore-compat.js"></script>
-<script src="firebase-shim.js?v=20261226h"></script>
+<script src="firebase-shim.js?v=20261226i"></script>
 <style>
 .mx-scrim{position:fixed;inset:0;background:rgba(0,0,0,.45);display:flex;align-items:center;justify-content:center;z-index:9999;padding:16px}
 .mx-scrim[hidden]{display:none!important}
@@ -394,6 +394,9 @@ tr.og td.oh.click:nth-child(2){min-width:170px}
 .ch-day{text-align:center;margin:6px 0} .ch-day span{font-size:12px;padding:3px 12px;border-radius:99px;background:var(--surface);color:var(--muted)}
 .ch-m{align-self:flex-start;max-width:min(78%,560px);padding:8px 12px;border-radius:4px 16px 16px 16px;background:var(--surface);border:1px solid var(--line);border-inline-start:4px solid var(--c);overflow-wrap:anywhere} .ch-m.same{margin-top:-4px} .ch-m.me{align-self:flex-end;border-radius:16px 4px 16px 16px;border:1px solid color-mix(in srgb,var(--accent) 35%,transparent);background:color-mix(in srgb,var(--accent) 13%,var(--surface))}
 .ch-or{margin-top:4px;padding-top:4px;border-top:1px dashed var(--line);font-size:13px;color:var(--muted)} .ch-tr{border:0;background:none;padding:2px 0;font-size:12px;color:var(--s-prod);cursor:pointer}
+.vc{display:flex;flex-direction:column;gap:8px;padding:12px;border-radius:14px;border:1px solid var(--accent);background:color-mix(in srgb,var(--accent) 7%,transparent)} .vc[hidden]{display:none} .vc audio,.vc-p audio{width:100%;max-width:320px;min-width:200px;height:44px} .vc .bar{flex-wrap:wrap} .vc .btn{min-height:44px} .vc select.in{width:auto;min-height:44px} .vc-ck{display:flex;gap:8px;align-items:center;cursor:pointer} .vc-ck input{width:20px;height:20px}
+.vc-live{max-height:110px;overflow:auto;overflow-wrap:anywhere;color:var(--muted)} .vc-live:empty{display:none} .vc-dot{width:14px;height:14px;border-radius:50%;background:var(--late);animation:vcp 1s infinite alternate} @keyframes vcp{to{opacity:.25}} @media (prefers-reduced-motion:reduce){.vc-dot{animation:none}}
+.vc-p{display:flex;align-items:center;gap:10px;margin:4px 0;min-width:170px} .vc-b{width:42px;height:42px;flex:none;border:0;border-radius:50%;cursor:pointer;color:var(--accent-ink);background:var(--accent);font-size:16px} .vc-w{flex:1;height:20px;opacity:.55;background:repeating-linear-gradient(90deg,var(--c) 0 3px,transparent 3px 7px);-webkit-mask:linear-gradient(90deg,transparent,#000 20%,#000 45%,transparent 55%,#000 65%,transparent);mask:linear-gradient(90deg,transparent,#000 20%,#000 45%,transparent 55%,#000 65%,transparent)}
 .ch-w{display:block;color:var(--c);font-size:13px} .ch-t{white-space:pre-wrap} .ch-i{display:flex;align-items:center;justify-content:flex-end;gap:8px;font-size:11px;color:var(--muted)} .ch-i .btn{min-height:0;padding:0 6px;font-size:11px;border:0;background:none;opacity:.75}
 .ch-o{border:0;border-radius:8px;padding:1px 8px;font-weight:700;cursor:pointer;background:var(--accent);color:var(--accent-ink)} .ch-f{display:block;max-width:100%;padding:6px 10px;margin:4px 0;border:1px solid var(--line);border-radius:10px;background:var(--surface-2);cursor:pointer;text-align:start;overflow-wrap:anywhere} .ch-f img{display:block;max-width:100%;max-height:260px;border-radius:8px}
 .ch-c{display:flex;gap:8px;align-items:flex-end} .ch-c .in{flex:1;min-width:0;min-height:48px;resize:none;padding:11px 14px;border-radius:22px;font-size:16px} .ch-c .btn{min-height:48px;border-radius:24px} .ch-a{min-width:48px;font-size:19px} .ch-s{padding-inline:20px} .ch-st:empty{display:none} #onlybar button{position:relative} #onlybar .ch-b{position:absolute;top:2px;inset-inline-end:calc(50% - 30px);font-size:11px;line-height:18px;min-width:18px;padding:0 5px;margin:0}
@@ -3148,7 +3151,7 @@ var PERMS=[['prod','🏭 تسجيل الإنتاج'],['galv','🔥 تسجيل ا
 /* what one person of the staff list has (old rows hold a role only) */
 function permsOf(s){
   if(Array.isArray(s.p))return s.p;var r=s.role,L=[];
-  if(r==='shop'||r==='both')L.push('prod','galv','deliv');if(r==='store'||r==='both')L.push('store');if(r==='view'||(L.length&&s.show!==false))L.push('show');return L;
+  if(r==='shop'||r==='both')L.push('prod','galv','deliv');if(r==='store'||r==='both')L.push('store');if(r==='view'||(L.length&&s.show!==false))L.push('show');if(L.length)L.push('chat');return L;
 }
 /* the role decides which page opens and what the rules allow at most */
 function roleOf(L){var a=['prod','galv','deliv'].some(function(k){return L.indexOf(k)>=0}),b=L.indexOf('store')>=0;return a&&b?'both':a?'shop':b?'store':L.indexOf('show')>=0||L.indexOf('chat')>=0?'view':''}
@@ -3160,7 +3163,7 @@ function openStaff(){
   var P=PERMS.map(function(x){var o=ck('st-'+x[0],x[1],'',sync);o.k=x[0];return o}),all=ck('st-all','✓ اختار الكل',' st-all',function(){P.forEach(function(o){o.c.checked=all.c.checked});sync()}),mg=ck('st-mgr','👑 مدير: كل السيستم (أوردرات وتعديل ومسح وتقارير)',' st-mgr',sync);
   function picked(){return P.filter(function(o){return o.c.checked}).map(function(o){return o.k})}
   function sync(){var m=mg.c.checked,k=picked().length;all.c.checked=m||k===P.length;all.c.indeterminate=!m&&k>0&&k<P.length;[all].concat(P).forEach(function(o){o.c.disabled=m;o.l.classList.toggle('off',m)})}
-  function edit(s){cur=s;nm.value=s?s.name||'':'';em.value=s?s.id:'';em.disabled=!!s;var L=s?permsOf(s):[];mg.c.checked=!!s&&s.role==='manager';P.forEach(function(o){o.c.checked=L.indexOf(o.k)>=0});sync();
+  function edit(s){cur=s;nm.value=s?s.name||'':'';em.value=s?s.id:'';em.disabled=!!s;var L=s?permsOf(s):[];mg.c.checked=!!s&&s.role==='manager';P.forEach(function(o){o.c.checked=s?L.indexOf(o.k)>=0:o.k==='chat'});sync();
     ttl.textContent=s?'تعديل صلاحيات موظف':'إضافة موظف';sb.textContent=s?'احفظ الصلاحيات':'إضافة';nb.hidden=!s;if(s){msg.textContent='';ttl.scrollIntoView({block:'start',behavior:'smooth'})}}
   function names(s){return s.role==='manager'?['👑 مدير: كل السيستم (أوردرات وتعديل ومسح وتقارير)']:PERMS.filter(function(x){return permsOf(s).indexOf(x[0])>=0}).map(function(x){return x[1]})}
   function draw(){return db.staff.list().then(function(L){LST=L;box.textContent='';
@@ -3260,13 +3263,17 @@ function openCard(make,text,name){
 /* ===== end WHATSAPP CARD ===== */
 /* ===== CHAT: one room for the team, live. o_chat/{id} = {by, name, text, at, file?, fname?, ftype?}. A message is never edited; only a manager deletes. Who sees it: the "chat" permission. ===== */
 window.addEventListener('beforeunload',function(e){if(CH.q>0){e.preventDefault();e.returnValue='';return ''}});
-var CH={q:0,stick:true,L:[],n:0,on:false,first:true,err:false,el:null,draft:'',img:{},seen:''};
+var CH={ok:false,play:{},q:0,stick:true,L:[],n:0,on:false,first:true,err:false,el:null,draft:'',img:{},seen:''};
 try{CH.seen=localStorage.getItem('mx-chat-seen')||''}catch(e){}
-function mayChat(){return usingDb&&!!(db&&db.chat)&&myPerm('chat')}
-function chStart(){if(CH.on||!mayChat())return;CH.on=true;
-  db.chat.listen(function(L){var known={},nw=[],me=myMail();CH.L.forEach(function(m){known[m.id]=1});CH.err=false;CH.L=L;
+/* becomes true together with publishing the o_chat part of firestore.rules: before that staff could read but not send */
+var CHAT_TEAM=false;
+function chPerm(){return usingDb&&!!(db&&db.chat)&&myPerm('chat')&&(isMgr()||CHAT_TEAM)}
+/* staff see the tab once the storage has answered: if its rules do not know the chat yet, nothing broken is shown */
+function mayChat(){return chPerm()&&(isMgr()||CH.ok)}
+function chStart(){if(CH.on||!chPerm())return;CH.on=true;
+  db.chat.listen(function(L){var known={},nw=[],me=myMail();if(!CH.ok){CH.ok=true;if((location.hash||'')==='#chat')fromHash();sched()}CH.L.forEach(function(m){known[m.id]=1});CH.err=false;CH.L=L;
     if(!CH.first)nw=L.filter(function(m){return !known[m.id]&&m.by!==me&&m.at>CH.seen});CH.first=false;chSee();chDraw();
-    if(nw.length&&!chOpen()){var m=nw[nw.length-1],tx=(m.en||m.text||'📎 '+(m.fname||''))+(nw.length>1?' (+'+(nw.length-1)+')':'');feedPop(m.name||m.by,tx,'💬 ',function(){go('chat')});
+    if(nw.length&&!chOpen()){var m=nw[nw.length-1],tx=(m.en||m.text||(/^audio\//.test(m.ftype||'')?'🎤 '+mmss(m.dur):'📎 '+(m.fname||'')))+(nw.length>1?' (+'+(nw.length-1)+')':'');feedPop(m.name||m.by,tx,'💬 ',function(){go('chat')});
       if(window.Notification&&Notification.permission==='granted'){var o={body:tx,icon:'icon-192.png',tag:'mx-chat',renotify:true};if(FD.sw)FD.sw.showNotification('💬 '+(m.name||m.by),o).catch(function(){});else try{new Notification('💬 '+(m.name||m.by),o)}catch(x){}}}
   },function(){CH.err=true;CH.on=false;chDraw()})}
 function chOpen(){return S.tab==='chat'&&!document.hidden}
@@ -3284,7 +3291,7 @@ function chDraw(){
   if(!CH.L.length&&!CH.err)box.appendChild(h('div',{class:'empty'},CH.first?'جاري التحميل...':h('b',null,'لسه مفيش رسايل. ابدأ انت 👋')));
   CH.L.forEach(function(m){var d=ldate(m.at),mine=m.by===me,z=0;if(d!==day){day=d;who='';box.appendChild(h('div',{class:'ch-day'},h('span',{class:'num'},d===today()?'النهارده':fd(d))))}
     for(var i=0;i<m.by.length;i++)z=(z*31+m.by.charCodeAt(i))%10;
-    var fb=null;if(m.file){fb=h('button',{class:'ch-f','data-noi18n':'',type:'button',onclick:function(){viewDoc({id:m.id,name:m.fname||'file',assetId:m.file,type:m.ftype})}},'📄 '+(m.fname||''));if(/^image\//.test(m.ftype||''))chImg(m,fb)}
+    var fb=null;if(/^audio\//.test(m.ftype||''))fb=CH.play[m.id]||vcPlayer(m);else if(m.file){fb=h('button',{class:'ch-f','data-noi18n':'',type:'button',onclick:function(){viewDoc({id:m.id,name:m.fname||'file',assetId:m.file,type:m.ftype})}},'📄 '+(m.fname||''));if(/^image\//.test(m.ftype||''))chImg(m,fb)}
     box.appendChild(h('div',{class:'ch-m'+(mine?' me':'')+(who===m.by?' same':''),style:'--c:var(--oc'+z+')'},mine||who===m.by?null:h('b',{class:'ch-w','data-noi18n':'',title:m.by},m.name||m.by),fb,chBody(m,E),
       h('div',{class:'ch-i'},h('span',{class:'num'},m.wait?'⏳':ltime(m.at)),isMgr()&&!m.wait?delBtn('مسح',function(){db.chat.remove(m.id).then(function(){if(m.file&&as)as.delete(m.file).catch(function(){})},function(){E.st.textContent='ما اتمسحتش. جرّب تاني.'})}):null)));who=m.by});
   box.scrollTop=near?box.scrollHeight:top;
@@ -3292,8 +3299,8 @@ function chDraw(){
 /* Arabic <-> English with the translator built into the browser: free, and the text never leaves the device. Where the browser has none, messages go as written. */
 var TRN={ok:'Translator' in window,on:true,t:{}};try{TRN.on=localStorage.getItem('mx-chat-tr')!=='0'}catch(e){}
 function isAr(t){return /[\u0600-\u06ff]/.test(t||'')}
-function trText(t,to,say){
-  if(!TRN.ok)return Promise.reject(new Error('none'));var from=to==='en'?'ar':'en',k=from+to;
+function trText(t,to,say,src){
+  if(!TRN.ok)return Promise.reject(new Error('none'));var from=src||(to==='en'?'ar':'en'),k=from+to;
   if(!TRN.t[k]){TRN.t[k]=Translator.create({sourceLanguage:from,targetLanguage:to,monitor:function(m){m.addEventListener('downloadprogress',function(e){if(say&&e.loaded<1)say('أول مرة بس: جاري تنزيل الترجمة على الجهاز ده '+Math.round(e.loaded*100)+'%')})}});TRN.t[k].catch(function(){delete TRN.t[k]});TRN.t[k].then(function(){TRN.rdy=true},function(){})}
   return TRN.t[k].then(function(x){return x.translate(t)}).then(function(r){r=String(r||'').trim();if(!r)throw new Error('empty');return r.slice(0,4000)});
 }
@@ -3302,8 +3309,64 @@ function chBody(m,E){
   if(en)return h('div',{'data-noi18n':''},h('div',{class:'ch-t',dir:'auto'},chText(en)),h('div',{class:'ch-t ch-or',dir:'auto'},chText(m.text)));
   return h('div',null,h('div',{class:'ch-t','data-noi18n':'',dir:'auto'},chText(m.text)),loc?h('div',{class:'ch-t ch-or','data-noi18n':'',dir:'auto'},loc):(TRN.ok&&/[A-Za-z\u0600-\u06ff]{2}/.test(m.text)&&!m.wait?h('button',{class:'ch-tr',type:'button',onclick:function(e){var b=e.currentTarget;b.disabled=true;trText(m.text,isAr(m.text)?'en':'ar',function(t){E.st.textContent=t}).then(function(r){CH.tr[m.id]=r;E.st.textContent='';chDraw()},function(){b.disabled=false;E.st.textContent='الترجمة مش متاحة على الجهاز ده دلوقتي.'})}},'🌐 ترجم'):null));
 }
+/* ===== VOICE: records with the phone or computer microphone. On a computer, Chrome also writes what is said while recording (its speech service),
+   and the translator turns it into English. The text can be corrected before sending. A phone gives its microphone to one of them only, so there the voice goes alone. ===== */
+var VC={langs:[['ar-EG','عربي'],['en-US','English'],['hi-IN','हिन्दी']],max:180,on:false};
+function vcCan(){return !!(navigator.mediaDevices&&navigator.mediaDevices.getUserMedia&&window.MediaRecorder)}
+function vcSR(){var phone=false;try{phone=matchMedia('(pointer:coarse)').matches}catch(e){}return phone?null:(window.SpeechRecognition||window.webkitSpeechRecognition||null)}
+function mmss(s){s=Math.max(0,Math.round(s));return Math.floor(s/60)+':'+('0'+s%60).slice(-2)}
+/* host: the box above the writing line; done(blob, seconds, said, english) must return a promise */
+function vcOpen(host,say,done,closed){
+  if(VC.on)return;VC.on=true;
+  var lang='ar-EG',wr=true;try{lang=localStorage.getItem('mx-vc-lang')||lang;wr=localStorage.getItem('mx-vc-write')!=='0'}catch(e){}
+  var SR=vcSR(),st=null,rec=null,sr=null,parts=[],fin='',mid='',t0=0,tick=0,dead=false,url='',live=h('div',{class:'vc-live','data-noi18n':'',dir:'auto'}),clock=h('b',{class:'num'},'0:00');
+  function free(){clearInterval(tick);if(st)st.getTracks().forEach(function(t){t.stop()});st=null;if(sr){var q=sr;sr=null;try{q.abort()}catch(e){}}}
+  function close(){if(dead)return;dead=true;free();if(rec&&rec.state!=='inactive'){rec.ondataavailable=rec.onstop=null;try{rec.stop()}catch(e){}}if(url)URL.revokeObjectURL(url);host.textContent='';host.hidden=true;VC.on=false;closed()}
+  function listen(){if(!SR||!wr)return;var r=new SR();sr=r;r.lang=lang;r.continuous=true;r.interimResults=true;
+    r.onresult=function(e){mid='';for(var i=e.resultIndex;i<e.results.length;i++){var x=e.results[i];if(x.isFinal)fin+=(fin?' ':'')+x[0].transcript.trim();else mid+=x[0].transcript}live.textContent=(fin+' '+mid).trim()};
+    r.onend=function(){setTimeout(function(){if(sr===r&&rec&&rec.state==='recording'){try{r.start()}catch(e){}}},300)};r.onerror=function(e){if(/not-allowed|service|language|network|capture/.test(e.error||''))sr=null};try{r.start()}catch(e){sr=null}}
+  function start(){
+    host.hidden=false;host.textContent='';say('اسمح للمتصفح يستخدم الميكروفون.');
+    navigator.mediaDevices.getUserMedia({audio:{echoCancellation:true,noiseSuppression:true}}).then(function(m){
+      if(dead){m.getTracks().forEach(function(t){t.stop()});return}st=m;say('');parts=[];fin=mid='';live.textContent='';
+      var ty=['audio/webm;codecs=opus','audio/mp4','audio/ogg;codecs=opus'].filter(function(t){return MediaRecorder.isTypeSupported&&MediaRecorder.isTypeSupported(t)})[0];
+      rec=new MediaRecorder(m,ty?{mimeType:ty,audioBitsPerSecond:32000}:undefined);rec.ondataavailable=function(e){if(e.data&&e.data.size)parts.push(e.data)};rec.onstop=ready;
+      stop.s=0;rec.start(1000);t0=Date.now();listen();
+      tick=setInterval(function(){var s=(Date.now()-t0)/1000;clock.textContent=mmss(s);if(s>=VC.max)stop()},250);
+      host.textContent='';add(host,[h('div',{class:'bar'},h('span',{class:'vc-dot','aria-hidden':'true'}),h('span',null,'بيسجّل'),clock,h('span',{class:'sp'}),h('button',{class:'btn',type:'button',onclick:close},'إلغاء'),h('button',{class:'btn primary',type:'button',onclick:stop},'■ خلّصت')),live]);
+    }).catch(function(e){close();say(e&&/NotAllowed|Security/.test(e.name)?'المتصفح رافض الميكروفون. اسمح بيه من إعدادات الموقع.':'مفيش ميكروفون شغال على الجهاز ده.')});
+  }
+  function stop(){if(!rec||rec.state==='inactive')return;clearInterval(tick);var s=(Date.now()-t0)/1000;stop.s=s;
+    /* the last words arrive a moment after the speech service is told to finish */
+    if(sr){var r=sr;sr=null;r.onend=null;try{r.stop()}catch(e){}setTimeout(function(){rec.stop()},900);host.querySelector('.primary').disabled=true}else rec.stop()}
+  function ready(){
+    var secs=stop.s||(Date.now()-t0)/1000,b=new Blob(parts,{type:(rec.mimeType||'audio/webm').split(';')[0]}),said=(fin+' '+mid).trim(),busy=false;free();if(dead)return;
+    if(!b.size||secs<.6){close();say('التسجيل قصير أوي. جرّب تاني.');return}
+    url=URL.createObjectURL(b);var src=lang.slice(0,2),tx=h('textarea',{class:'in',rows:'2',maxlength:'2000',dir:'auto','aria-label':'الكلام بالإنجليزي',placeholder:'اكتب الكلام بالإنجليزي (اختياري)'}),or=h('div',{class:'vc-live','data-noi18n':'',dir:'auto'},src==='en'?'':said),sb=h('button',{class:'btn primary',type:'button',onclick:go2},'ابعت');
+    var kb=h('button',{class:'btn',type:'button',onclick:close},'امسح'),ab=h('button',{class:'btn',type:'button',onclick:function(){URL.revokeObjectURL(url);url='';start()}},'سجّل تاني');
+    function lock(v){busy=v;[sb,kb,ab].forEach(function(b){b.disabled=v})}
+    function go2(){if(busy)return;lock(true);var en=tx.value.trim();say('جاري الإرسال...');done(b,secs,src==='en'?en:said,src==='en'?'':en).then(function(){say('');close()},function(){lock(false);say('التسجيل ما اتبعتش. اتأكد من الإنترنت وجرّب تاني.')})}
+    host.textContent='';add(host,[h('audio',{controls:'controls',src:url}),or,SR&&wr||said?tx:null,h('div',{class:'bar'},kb,ab,h('span',{class:'sp'}),sb)]);
+    if(!said){if(SR&&wr)say('الكلام ما اتكتبش. اكتبه بنفسك أو ابعت الصوت بس.');return}
+    if(src==='en'){tx.value=said;return}
+    say('جاري الترجمة...');trText(said,'en',say,src).then(function(r){if(dead)return;if(!tx.value)tx.value=r;say('')},function(){if(!dead)say('الترجمة مش متاحة على الجهاز ده دلوقتي.')});
+  }
+  VC.leave=function(){if(rec&&rec.state==='recording')stop()};
+  if(!SR){start();return}
+  /* a computer: choose the spoken language first */
+  host.hidden=false;host.textContent='';
+  var sl=h('select',{class:'in','aria-label':'هتتكلم',onchange:function(){lang=sl.value;try{localStorage.setItem('mx-vc-lang',lang)}catch(e){}}},VC.langs.map(function(l){return h('option',{value:l[0]},l[1])}));sl.value=lang;
+  var ck=h('input',{type:'checkbox',checked:wr?'checked':null,onchange:function(){wr=ck.checked;try{localStorage.setItem('mx-vc-write',wr?'1':'0')}catch(e){}}});
+  add(host,[h('div',{class:'bar'},h('span',null,'هتتكلم'),sl,h('label',{class:'vc-ck'},ck,h('span',null,'حوّل الكلام لكتابة إنجليزي')),h('span',{class:'sp'}),h('button',{class:'btn',type:'button',onclick:close},'إلغاء'),h('button',{class:'btn primary',type:'button',onclick:start},'🎤 ابدأ')),h('div',{class:'small-t'},'الكتابة بتتم بخدمة الصوت بتاعة المتصفح (Google). لو شلت العلامة، الصوت بيتحفظ في السيستم بس.')]);
+}
+/* a voice message is loaded only when somebody plays it */
+function vcPlayer(m){
+  var w=h('div',{class:'vc-p'}),b=h('button',{class:'vc-b',type:'button','aria-label':'شغّل التسجيل',onclick:function(){b.disabled=true;(CH.img[m.file]?Promise.resolve(CH.img[m.file]):fetch('/_blob/'+m.file).then(function(r){if(!r.ok)throw 0;return r.blob()}).then(function(x){return CH.img[m.file]=URL.createObjectURL(x)})).then(function(u){var a=h('audio',{controls:'controls',src:u});w.textContent='';w.appendChild(a);CH.play[m.id]=w;a.addEventListener('play',function(){Object.keys(CH.play).forEach(function(k){var o=CH.play[k].querySelector('audio');if(o&&o!==a)o.pause()})});a.play().catch(function(){})},function(){b.disabled=false;if(CH.el)CH.el.st.textContent='تعذر تحميل التسجيل.'})}},'▶');
+  add(w,[b,h('span',{class:'vc-w','aria-hidden':'true'}),h('span',{class:'num'},mmss(m.dur))]);return w;
+}
+/* ===== end VOICE ===== */
 function vChat(){
-  if(!mayChat())return h('div',{class:'empty'},h('b',null,usingDb?'الشات مش مفتوح للحساب ده':'الشات بيشتغل على السيستم المشترك بس'));
+  if(!chPerm())return h('div',{class:'empty'},h('b',null,usingDb?'الشات مش مفتوح للحساب ده':'الشات بيشتغل على السيستم المشترك بس'));
   if(!CH.el){
     var box=h('div',{class:'ch-l',role:'log','aria-label':'الشات'}),st=h('div',{class:'small-t ch-st',role:'status'}),ta=h('textarea',{class:'in',id:'ch-in',rows:'1',maxlength:'2000',dir:'auto',placeholder:'اكتب رسالة...','aria-label':'رسالة'}),busy=false,
       fi=h('input',{type:'file',accept:'application/pdf,image/*',style:'display:none','aria-label':'ملف',onchange:function(e){var f=e.target.files&&e.target.files[0];e.target.value='';if(f)attach(f)}}),nb=null;
@@ -3321,7 +3384,9 @@ function vChat(){
     ta.addEventListener('input',function(){CH.draft=ta.value;size()});ta.addEventListener('keydown',function(e){if(e.key==='Enter'&&!e.shiftKey&&!e.isComposing&&!matchMedia('(pointer:coarse)').matches){e.preventDefault();send()}});
     if(window.Notification&&Notification.permission==='default')nb=h('button',{class:'btn small',type:'button',onclick:function(){Notification.requestPermission().then(function(r){if(r==='granted'){feedSw();nb.remove()}else st.textContent='المتصفح رافض الإشعارات. اسمح بيها من إعدادات الموقع.'})}},'🔔 فعّل إشعارات الجهاز ده');
     var tb=TRN.ok?h('button',{class:'chip',type:'button','aria-pressed':String(TRN.on),title:'اللي تكتبه بالعربي يظهر بالإنجليزي للكل، والعربي تحته',onclick:function(){TRN.on=!TRN.on;tb.setAttribute('aria-pressed',String(TRN.on));try{localStorage.setItem('mx-chat-tr',TRN.on?'1':'0')}catch(e){}}},'🌐 عربي ← إنجليزي'):null;
-    var el=h('section',{class:'panelbox ch'},h('div',{class:'bar ch-h'},h('h2',{class:'sec'},'💬 شات الفريق'),h('span',{class:'sp'}),tb,nb),box,st,h('div',{class:'ch-c'},VIEW_ONLY?null:h('button',{class:'btn ch-a',type:'button',title:'ابعت صورة أو PDF','aria-label':'ابعت صورة أو PDF',onclick:function(){fi.click()}},'📎'),fi,ta,h('button',{class:'btn primary ch-s',type:'button',onclick:send},'ابعت')));
+    var vb=h('div',{class:'vc',hidden:true}),mic=vcCan()?h('button',{class:'btn ch-a',type:'button',title:'سجّل رسالة صوت','aria-label':'سجّل رسالة صوت',onclick:function(){mic.disabled=true;vcOpen(vb,say,function(b,secs,said,en){
+      var ex=/mp4/.test(b.type)?'m4a':/ogg/.test(b.type)?'ogg':'webm';CH.q++;return (b.up||(b.up=as.upload(b,{type:b.type}).catch(function(e){b.up=null;throw e}))).then(function(u){return post({text:said.slice(0,2000),en:en,file:u.id,fname:'voice.'+ex,ftype:b.type,dur:Math.round(secs)})}).then(function(){CH.q--},function(e){CH.q--;throw e})},function(){mic.disabled=false})}},'🎤'):null;
+    var el=h('section',{class:'panelbox ch'},h('div',{class:'bar ch-h'},h('h2',{class:'sec'},'💬 شات الفريق'),h('span',{class:'sp'}),tb,nb),box,st,vb,h('div',{class:'ch-c'},mic,h('button',{class:'btn ch-a',type:'button',title:'ابعت صورة أو PDF','aria-label':'ابعت صورة أو PDF',onclick:function(){fi.click()}},'📎'),fi,ta,h('button',{class:'btn primary ch-s',type:'button',onclick:send},'ابعت')));
     box.addEventListener('scroll',function(){CH.stick=box.scrollHeight-box.scrollTop-box.clientHeight<90},{passive:true});
     CH.el={el:el,box:box,st:st,ta:ta,size:size};
   }
@@ -3432,13 +3497,14 @@ function topScroll(){
 }
 window.addEventListener('resize',function(){if(rt)return;sched()});
 function render(focusId){
+  if(VC.on&&S.tab!=='chat'&&VC.leave)VC.leave();
   compute();onlyBar();
   var tabs=$('tabs'),tsl=tabs.scrollLeft,tcur=tabs.getAttribute('data-t');tabs.textContent='';
   TABS.forEach(function(t){tabs.appendChild(h('button',{class:'tab',type:'button','aria-current':S.tab===t[0]?'page':null,onclick:function(){go(t[0])}},t[0]==='chat'?h('span',null,t[1]):t[1],t[0]==='chat'?chBadge(h('b',{class:'bell-n num ch-b'})):null))});
   tabs.scrollLeft=tsl;
   if(tcur!==S.tab){tabs.setAttribute('data-t',S.tab);setTimeout(function(){var tc=tabs.querySelector('[aria-current]');if(!tc||tabs.scrollWidth<=tabs.clientWidth+2)return;var a=tc.getBoundingClientRect(),b=tabs.getBoundingClientRect();tabs.scrollLeft+=a.left+a.width/2-b.left-b.width/2},80)}
   /* the chat keeps its own box, so typing and scrolling are not disturbed when other data changes */
-  var v=$('view');if(S.tab==='chat'&&CH.el&&CH.el.el.parentNode===v&&mayChat())return;v.textContent='';add(v,VIEWS[S.tab]());
+  var v=$('view');if(S.tab==='chat'&&CH.el&&CH.el.el.parentNode===v&&chPerm())return;v.textContent='';add(v,VIEWS[S.tab]());
   topScroll();
   var vw=$('view');vw.ondragover=S.tab==='orders'||S.tab==='new'?function(e){e.preventDefault()}:null;vw.ondrop=S.tab==='orders'||S.tab==='new'?function(e){e.preventDefault();importPdfs(e.dataTransfer&&e.dataTransfer.files)}:null;
   if(S.flash){var fr=document.querySelector('tr[data-oid="'+S.flash+'"]');if(fr){S.flash='';setTimeout(function(){fr.scrollIntoView({block:'center',behavior:'smooth'})},30)}}
@@ -3465,7 +3531,7 @@ function onlyBar(){
 /* workshop, store and view accounts: their own screen, plus the order view and the chat when they are allowed */
 function fromHash(){
   var t=(location.hash||'').slice(1),own=STORE_ONLY?'store':SHOP_ONLY?'shop':VIEW_ONLY?'show':'';
-  if(own){if(t==='chat'&&mayChat())S.tab='chat';else if(own==='show'&&!mayShow()&&mayChat())S.tab='chat';else if(own==='show'){if(t.indexOf('show/')===0)showFromHash(t);else S.tab='show'}else{S.tab=onlyShow()?'show':own;if(onlyShow())onlyHash()}return}
+  if(own){if(t==='chat'&&mayChat())S.tab='chat';else if(own==='show'&&!mayShow()&&chPerm())S.tab='chat';else if(own==='show'){if(t.indexOf('show/')===0)showFromHash(t);else S.tab='show'}else{S.tab=onlyShow()?'show':own;if(onlyShow())onlyHash()}return}
   if(t.indexOf('show/')===0){showFromHash(t);return}if(VIEWS[t])S.tab=t;
 }
 
@@ -5314,6 +5380,7 @@ Object.assign(FULL,{"عرض الأوردر":"Order view","تسجيل الورش�
 Object.assign(FULL,{"← رجوع":"← Back"});
 Object.assign(FULL,{"🌐 ترجم": "🌐 Translate", "🌐 عربي ← إنجليزي": "🌐 Arabic → English", "جاري الترجمة...": "Translating...", "الترجمة مش متاحة على الجهاز ده دلوقتي.": "Translation is not available on this device now.", "الرسالة اتبعتت من غير ترجمة. الترجمة مش متاحة على الجهاز ده دلوقتي.": "The message was sent without a translation. Translation is not available on this device now.", "اللي تكتبه بالعربي يظهر بالإنجليزي للكل، والعربي تحته": "What you write in Arabic shows in English for everybody, with the Arabic under it"});
 Object.assign(FULL,{"✓ الصورة اتنسخت": "✓ Picture copied", "✓ الصورة اتحفظت على الجهاز": "✓ Picture saved on the device", "1. افتح واتساب:": "1. Open WhatsApp:", "برنامج واتساب": "WhatsApp program", "2. اختار الشخص أو الجروب.": "2. Choose the person or the group.", "3. دوس Ctrl+V، هتظهر الصورة، ودوس إرسال.": "3. Press Ctrl+V, the picture appears, then press Send.", "3. اسحب الصورة من التنزيلات على الشات، ودوس إرسال.": "3. Drag the picture from Downloads into the chat, then press Send."});
+Object.assign(FULL,{"اسمح للمتصفح يستخدم الميكروفون.": "Allow the browser to use the microphone.", "بيسجّل": "Recording", "■ خلّصت": "■ Done", "المتصفح رافض الميكروفون. اسمح بيه من إعدادات الموقع.": "The browser refuses the microphone. Allow it in the site settings.", "مفيش ميكروفون شغال على الجهاز ده.": "No working microphone on this device.", "التسجيل قصير أوي. جرّب تاني.": "The recording is too short. Try again.", "الكلام بالإنجليزي": "The words in English", "اكتب الكلام بالإنجليزي (اختياري)": "Type the words in English (optional)", "جاري الإرسال...": "Sending...", "التسجيل ما اتبعتش. اتأكد من الإنترنت وجرّب تاني.": "The recording was not sent. Check the internet and try again.", "سجّل تاني": "Record again", "امسح": "Discard", "الكلام ما اتكتبش. اكتبه بنفسك أو ابعت الصوت بس.": "The words were not written. Type them, or send the voice only.", "هتتكلم": "You will speak", "حوّل الكلام لكتابة إنجليزي": "Turn the words into English text", "🎤 ابدأ": "🎤 Start", "الكتابة بتتم بخدمة الصوت بتاعة المتصفح (Google). لو شلت العلامة، الصوت بيتحفظ في السيستم بس.": "The words are written by the browser's voice service (Google). Without the tick, the voice is kept only in the system.", "شغّل التسجيل": "Play the recording", "تعذر تحميل التسجيل.": "Could not load the recording.", "سجّل رسالة صوت": "Record a voice message"});
 Object.assign(FULL,{"💬 الشات": "💬 Chat", "الشات": "Chat", "💬 شات الفريق": "💬 Team chat", "لسه مفيش رسايل. ابدأ انت 👋": "No messages yet. Start the conversation 👋", "جاري التحميل...": "Loading...", "الشات مش متاح دلوقتي. حدّث الصفحة.": "The chat is not available now. Refresh the page.", "الشات مش مفتوح للحساب ده": "The chat is not open for this account", "الشات بيشتغل على السيستم المشترك بس": "The chat works only on the shared system", "اكتب رسالة...": "Write a message...", "رسالة": "Message", "الرسالة ما اتبعتتش. اتأكد من الإنترنت، ولو اتكررت كلّم المدير.": "Message not sent. Check the internet; if it happens again, tell the manager.", "ما اتمسحتش. جرّب تاني.": "Not deleted. Try again.", "🔔 فعّل إشعارات الجهاز ده": "🔔 Turn on notifications on this device", "ابعت صورة أو PDF": "Send a photo or PDF", "ابعت": "Send", "💬 اكتب عنه في الشات": "💬 Write about it in the chat", "الكارت اللي هيتبعت": "The card to be sent", "تعذر تجهيز الصورة. ابعت النص.": "Could not prepare the picture. Send the text.", "الصورة اتحفظت على الجهاز. ابعتها من واتساب.": "The picture is saved on the device. Send it from WhatsApp.", "✓ الصورة اتنسخت. اختار الشات في واتساب والزقها بـ Ctrl+V.": "✓ Picture copied. Choose the chat in WhatsApp and paste it with Ctrl+V.", "⬇ احفظ الصورة": "⬇ Save picture", "نص بس": "Text only", "اتسلّم من كل رسمة": "Delivered per drawing", "ملف": "File", "ابعته واتساب": "Send on WhatsApp"});
 Object.assign(FULL,{"🏭 تسجيل الإنتاج":"🏭 Record production","🔥 تسجيل الجلفنة (إرسال ورجوع)":"🔥 Record galvanizing (send and return)","🚚 تسجيل التسليم":"🚚 Record delivery","📦 المخزن والخامات":"📦 Store and materials","👁 عرض الأوردر (مشاهدة بس)":"👁 Order view (view only)","✓ اختار الكل":"✓ Select all","👑 مدير: كل السيستم (أوردرات وتعديل ومسح وتقارير)":"👑 Manager: the whole system (orders, editing, deleting, reports)","الشخص ده موجود في القايمة بالفعل. دي صلاحياته، عدّلها واحفظ.":"This person is already on the list. These are their permissions; change them and save.","✎ الصلاحيات":"✎ Permissions","تعديل صلاحيات موظف":"Edit a person's permissions","احفظ الصلاحيات":"Save permissions","إلغاء التعديل":"Cancel editing","الصلاحيات":"Permissions","اختار صلاحية واحدة على الأقل.":"Choose at least one permission.","✓ اتحفظ. هيظهر عنده لما يفتح السيستم تاني.":"✓ Saved. It takes effect the next time they open the system.","اللي مش في القايمة دي مايقدرش يفتح السيستم. اختار لكل واحد اللي يشوفه ويسجّله. محدش غير المدير يقدر يمسح أو يعدّل الأوردرات.":"Anyone not on this list cannot open the system. Choose what each person can see and record. Only a manager can delete or edit orders."});
 Object.assign(FULL,{"👁 يشوف تابة عرض الأوردر": "👁 Can see the Order view tab", "اضغط عشان تفتحها أو تقفلها للشخص ده": "Click to turn it on or off for this person", "👁 عرض الأوردر ✓": "👁 Order view ✓", "👁 عرض الأوردر ✕": "👁 Order view ✕", "🔑 تغيير صلاحية موظف": "🔑 Change a person's access"});
