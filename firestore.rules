@@ -6,6 +6,7 @@ rules_version = '2';
 //   manager: everything except changing who has access
 //   shop:    reads the data; adds production, galvanizing and delivery records; records a galvanizing return
 //   store:   reads the data; changes the store and the order materials
+//   both:    shop and store together
 service cloud.firestore {
   match /databases/{database}/documents {
     function signed() { return request.auth != null && request.auth.token.email_verified == true; }
@@ -13,7 +14,7 @@ service cloud.firestore {
     function owner() { return signed() && mail() == 'elhanafi88@gmail.com'; }
     function role() { return get(/databases/$(database)/documents/o_staff/$(mail())).data.role; }
     function manager() { return owner() || (signed() && role() == 'manager'); }
-    function staff() { return owner() || (signed() && role() in ['manager', 'shop', 'store']); }
+    function staff() { return owner() || (signed() && role() in ['manager', 'shop', 'store', 'both']); }
 
     match /o_staff/{email} {
       allow read: if owner() || (signed() && mail() == email);
@@ -26,10 +27,10 @@ service cloud.firestore {
     match /{col}/{id} {
       allow read: if col.matches('o_.*') && !(col in ['o_staff', 'o_backups']) && staff();
       allow write: if col.matches('o_.*') && !(col in ['o_staff', 'o_backups']) && manager();
-      allow create: if (col in ['o_prod', 'o_galv', 'o_deliv', 'o_log'] && signed() && role() == 'shop')
-                    || (col in ['o_stock', 'o_log'] && signed() && role() == 'store');
-      allow update: if (col == 'o_galv' && signed() && role() == 'shop')
-                    || (col in ['o_stock', 'o_mats'] && signed() && role() == 'store');
+      allow create: if (col in ['o_prod', 'o_galv', 'o_deliv', 'o_log'] && signed() && role() in ['shop', 'both'])
+                    || (col in ['o_stock', 'o_log'] && signed() && role() in ['store', 'both']);
+      allow update: if (col == 'o_galv' && signed() && role() in ['shop', 'both'])
+                    || (col in ['o_stock', 'o_mats'] && signed() && role() in ['store', 'both']);
     }
     // parts of large files: o_blobs/{id}/c/{n}
     match /o_blobs/{id}/c/{part} {

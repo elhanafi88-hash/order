@@ -21,7 +21,7 @@
   } catch (e) { SH.error = "badcfg"; return; }
   SH.active = true;
   /* the one account that always has full access (also written in firestore.rules); everybody else gets a role from o_staff/{email} */
-  var OWNER = "elhanafi88@gmail.com", ROLE_PAGE = { shop: "shop", store: "store" };
+  var OWNER = "elhanafi88@gmail.com", ROLE_PAGE = { shop: ["shop"], store: ["store"], both: ["shop", "store"] };
   var P = "o_";
   function C(col) { return fs.collection(P + col); }
 
@@ -40,7 +40,7 @@
         if (role !== "manager" && !ROLE_PAGE[role]) { SH.denied = true; readyRes(u); return; }
         /* workshop and store accounts always open their own page */
         var pg = ROLE_PAGE[role];
-        if (pg && !(new RegExp("[?&]" + pg + "=1(&|$)")).test(location.search || "")) { location.replace(location.pathname + "?" + pg + "=1"); return; }
+        if (pg && !pg.some(function (k) { return new RegExp("[?&]" + k + "=1(&|$)").test(location.search || ""); })) { location.replace(location.pathname + "?" + pg[0] + "=1"); return; }
         return C("settings").limit(1).get().then(function () { readyRes(u); });
       }).catch(function (e) {
         /* the role could not be read (weak internet): never guess it */
