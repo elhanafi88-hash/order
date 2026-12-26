@@ -21,7 +21,7 @@
   } catch (e) { SH.error = "badcfg"; return; }
   SH.active = true;
   /* the one account that always has full access (also written in firestore.rules); everybody else gets a role from o_staff/{email} */
-  var OWNER = "elhanafi88@gmail.com", ROLE_PAGE = { shop: ["shop"], store: ["store"], both: ["shop", "store"] };
+  var OWNER = "elhanafi88@gmail.com", ROLE_PAGE = { shop: ["shop"], store: ["store"], both: ["shop", "store"], view: ["view"] };
   var P = "o_";
   function C(col) { return fs.collection(P + col); }
 
