@@ -42,7 +42,7 @@
         var pg = ROLE_PAGE[role];
         /* same order as the page itself: store, then shop, then view */
         var eff = ["store", "shop", "view"].filter(function (k) { return new RegExp("[?&]" + k + "=1(&|$)").test(location.search || ""); })[0];
-        if (pg && pg.indexOf(eff) < 0) { location.replace(location.pathname + "?" + pg[0] + "=1"); return; }
+        if (pg && pg.indexOf(eff) < 0) { location.replace(location.pathname + "?" + pg[0] + "=1" + (location.hash || "")); return; }
         return C("settings").limit(1).get().then(function () { readyRes(u); });
       }).catch(function (e) {
         /* the role could not be read (weak internet): never guess it */
