@@ -47,7 +47,7 @@ service cloud.firestore {
     // team chat: only people with the "chat" permission; everybody writes under their own email and name; nobody edits, a manager deletes
     match /o_chat/{id} {
       allow read: if manager() || chatter();
-      allow create: if (owner() || ((signed() && role() == 'manager' || chatter()) && request.resource.data.name == me().name))
+      allow create: if (owner() || ((signed() && role() == 'manager' || chatter()) && request.resource.data.name == me().get('name', request.resource.data.name)))
                     && request.resource.data.by == mail() && request.resource.data.at == request.time
                     && request.resource.data.keys().hasOnly(['by', 'name', 'text', 'en', 'at', 'file', 'fname', 'ftype'])
                     && request.resource.data.text is string && request.resource.data.text.size() <= 2000
