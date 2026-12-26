@@ -3118,7 +3118,7 @@ function bkStart(){
 }
 function pipeZ(blob,S1){return new Response(blob.stream().pipeThrough(S1)).blob()}
 /* a backup holds the whole activity log, not only the recent days the page loads */
-function fullLog(){var sh=window.MX_SHARED||{};if(!usingDb||!db||typeof db.loadOlderLog!=='function'||sh.logAll)return Promise.resolve();return db.loadOlderLog().then(function(){return new Promise(function(r){setTimeout(r,200)})}).catch(function(){})}
+function fullLog(){var sh=window.MX_SHARED||{};if(!usingDb||!db||typeof db.loadOlderLog!=='function'||sh.logAll)return Promise.resolve();return db.loadOlderLog().then(function(){return new Promise(function(r){setTimeout(r,200)})})}
 function bkAuto(){
   var id=today();
   if(BK.busy||!BK.loaded||!as||!navigator.onLine||!D.orders.length||!COLS.every(function(c){return LOADED[c]})||BK.list.some(function(b){return b.id===id}))return Promise.resolve();
@@ -3281,7 +3281,7 @@ function chStart(){if(CH.on||!chPerm())return;CH.on=true;
       if(window.Notification&&Notification.permission==='granted'){var o={body:tx,icon:'icon-192.png',tag:'mx-chat',renotify:true};if(FD.sw)FD.sw.showNotification('💬 '+(m.name||m.by),o).catch(function(){});else try{new Notification('💬 '+(m.name||m.by),o)}catch(x){}}}
   },function(){CH.err=true;CH.on=false;chDraw()},CH.max)}
 /* the newest 50 messages are loaded; the older ones when somebody asks */
-function chOlder(){CH.max=300;if(CH.stop)CH.stop();CH.on=false;chStart()}
+function chOlder(){CH.max=300;if(CH.el)CH.keep=CH.el.box.scrollHeight-CH.el.box.scrollTop;if(CH.stop)CH.stop();CH.on=false;chStart()}
 /* what is typed, and texts on their way, are kept on the device for this account: if the phone closes the page they come back */
 var PEND={mine:{}};
 function lsKey(k){return k+':'+myMail()}
@@ -3294,20 +3294,21 @@ function pendAdd(t){var o=pendAll(),k=Date.now()+'-'+Math.random().toString(36).
 function pendDel(k){var o=pendAll();delete o[k];pendSet(o)}
 /* texts another page left behind: younger than 45 s may still be on their way from a second tab; one that is already in the chat is dropped */
 function pendBack(E){
-  if(CH.first||!E||!E.el.isConnected)return;var o=pendAll(),me=myMail(),d=CH.draft,n=0,wait=false;
+  if(CH.first||!E||!E.el.isConnected)return;var o=pendAll(),o0=pendAll(),me=myMail(),d=CH.draft,n=0,wait=false;
   Object.keys(o).sort().forEach(function(k){if(PEND.mine[k])return;var t0=parseInt(k,10),t=String(o[k]);
-    if(CH.L.some(function(m){return m.by===me&&m.text===t&&Date.parse(m.at)>t0-60000})){delete o[k];return}
+    if(CH.L.some(function(m){return m.by===me&&m.text===t&&Math.abs(Date.parse(m.at)-t0)<45000})){delete o[k];return}
     if(Date.now()-t0<45000){wait=true;return}
-    if(d.length+t.length+1>2000)return;d=d?d+'\n'+t:t;delete o[k];n++});
-  pendSet(o);if(wait)setTimeout(function(){pendBack(CH.el)},46000);
+    if((d?d.length+1:0)+t.length>2000)return;d=d?d+'\n'+t:t;delete o[k];n++});
+  pendSet(o);if(wait&&!PEND.t)PEND.t=setTimeout(function(){PEND.t=0;pendBack(CH.el)},46000);
+  if(n&&document.activeElement===E.ta&&E.ta.value){pendSet(o0);setTimeout(function(){pendBack(CH.el)},20000);return}
   if(n){draftSet(d);E.ta.value=d;E.size();E.st.textContent='الرسالة دي ماتأكدش إنها اتبعتت. راجع الشات وابعتها لو مش موجودة.'}
 }
 /* a chat message may point at any stored file: one that an order or a backup uses is never deleted with the message */
-function chShared(id){return D.docs.some(function(d){return d.assetId===id})||BK.list.some(function(b){return JSON.stringify(b).indexOf(id)>=0})||CH.L.filter(function(x){return x.file===id}).length>1}
+function chShared(id){return !LOADED.docs||!BK.loaded||D.docs.some(function(d){return d.assetId===id})||BK.list.some(function(b){return JSON.stringify(b).indexOf(id)>=0})||CH.L.filter(function(x){return x.file===id}).length>1}
 function chOpen(){return S.tab==='chat'&&!document.hidden}
 function chSee(){if(chOpen()&&CH.L.length){CH.seen=CH.L[CH.L.length-1].at;try{localStorage.setItem('mx-chat-seen',CH.seen)}catch(e){}}
   var me=myMail();CH.n=CH.L.filter(function(m){return m.by!==me&&m.at>CH.seen}).length;[].forEach.call(document.querySelectorAll('.ch-b'),chBadge)}
-function chBadge(b){b.textContent=CH.n>99?'99+':String(CH.n);b.hidden=!CH.n;return b}
+function chBadge(b){b.textContent=CH.n>99?'99+':String(CH.n)+(!CH.max&&CH.n>=45?'+':'');b.hidden=!CH.n;return b}
 document.addEventListener('visibilitychange',function(){if(!document.hidden)chSee()});
 /* an order number inside a message opens that order */
 function chText(t){return String(t||'').split(/(#\d+(?:\.\d+)?|\b\d{4,}\b)/).map(function(p,i){if(!(i%2))return p;var o=orderByNo(p.replace('#',''));return o&&myPerm('show')?h('button',{class:'ch-o',type:'button',onclick:function(){S.vo=o.id;S.voq=o.no;S.voh='';S.tab='show';showPick(o.id)}},'📋 '+o.no):p})}
@@ -3331,8 +3332,8 @@ function chDraw(){
     for(var i=0;i<m.by.length;i++)z=(z*31+m.by.charCodeAt(i))%10;
     var fb=null;if(/^audio\//.test(m.ftype||''))fb=CH.play[m.id]||vcPlayer(m);else if(m.file){fb=h('button',{class:'ch-f','data-noi18n':'',type:'button',onclick:function(){viewDoc({id:m.id,name:m.fname||'file',assetId:m.file,type:m.ftype})}},'📄 '+(m.fname||''));if(/^image\//.test(m.ftype||''))chImg(m,fb)}
     box.appendChild(h('div',{class:'ch-m'+(mine?' me':'')+(who===m.by?' same':''),style:'--c:var(--oc'+z+')'},mine||who===m.by?null:h('b',{class:'ch-w','data-noi18n':'',title:m.by},m.name||m.by),fb,chBody(m,E),
-      h('div',{class:'ch-i'},h('span',{class:'num'},m.wait?'⏳':ltime(m.at)),isMgr()&&!m.wait?delBtn('مسح',function(){db.chat.remove(m.id).then(function(){if(m.file&&as&&!chShared(m.file))as.delete(m.file).catch(function(){})},function(){E.st.textContent='ما اتمسحتش. جرّب تاني.'})}):null)));who=m.by});
-  box.scrollTop=near?box.scrollHeight:top;
+      h('div',{class:'ch-i'},h('span',{class:'num'},m.wait?'⏳':ltime(m.at)),isMgr()&&!m.wait?delBtn('مسح',function(){var own=m.file&&as&&!chShared(m.file);db.chat.remove(m.id).then(function(){if(own)as.delete(m.file).catch(function(){})},function(){E.st.textContent='ما اتمسحتش. جرّب تاني.'})}):null)));who=m.by});
+  if(CH.keep&&CH.L.length>50){box.scrollTop=box.scrollHeight-CH.keep;CH.keep=0}else box.scrollTop=near?box.scrollHeight:top;
 }
 /* Arabic <-> English with the translator built into the browser: free, and the text never leaves the device. Where the browser has none, messages go as written. */
 var TRN={ok:'Translator' in window,on:true,t:{}};try{TRN.on=localStorage.getItem('mx-chat-tr')!=='0'}catch(e){}
@@ -3445,7 +3446,7 @@ function vChat(){
     if(!CH.draft)CH.draft=lsGet('mx-chat-draft');
     CH.el={el:el,box:box,st:st,ta:ta,size:size};
   }
-  setTimeout(function(){var E=CH.el;if(!E.el.isConnected)return;if(E.ta.value!==CH.draft){E.ta.value=CH.draft;E.size()}chStart();chSee();chDraw();topScroll();E.el.scrollIntoView({block:'start'});E.box.scrollTop=E.box.scrollHeight},0);
+  setTimeout(function(){var E=CH.el;if(!E.el.isConnected)return;if(E.ta.value!==CH.draft){E.ta.value=CH.draft;E.size()}chStart();chSee();chDraw();pendBack(E);topScroll();E.el.scrollIntoView({block:'start'});E.box.scrollTop=E.box.scrollHeight},0);
   return CH.el.el;
 }
 /* ===== end CHAT ===== */
@@ -4826,7 +4827,7 @@ function makeBackup(msg){
   }).catch(function(){if(msg)msg.textContent='تعذر حفظ النسخة.'});
 }
 function restoreBackup(file,msg){
-  return file.text().then(function(t){var j=JSON.parse(t);if(!j||j.app!=='metaplex-steel'||!j.data)throw new Error('bad');return j}).then(function(j){
+  return file.text().then(function(t){var j=JSON.parse(t);if(!j||j.app!=='metaplex-steel'||!j.data)throw new Error('bad');return fullLog().then(function(){return j})}).then(function(j){
     var cnt={},files=j.files||{},have={};COLS.forEach(function(c){(D[c]||[]).forEach(function(r){have[c+'/'+r.id]=1})});
     /* safety: skip records with no id, ids repeated inside the file, and an order whose number already exists under another id (plus its records), so a restore can never create a duplicate order */
     var nos={},skipO={},skipped=0,shut={},nlock=0;D.orders.forEach(function(o){var k=normNo(o.no);if(k)nos[k]=o.id;if(isLocked(o))shut[o.id]=1});
