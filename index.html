@@ -3423,7 +3423,7 @@ function vChat(){
       fi=h('input',{type:'file',accept:'application/pdf,image/*',style:'display:none','aria-label':'ملف',onchange:function(e){var f=e.target.files&&e.target.files[0];e.target.value='';if(f)attach(f)}}),nb=null;
     var size=function(){ta.style.height='auto';ta.style.height=Math.min(140,ta.scrollHeight+2)+'px'};
     var post=function(m){m.name=String(curUser()||myMail()).slice(0,80);return db.chat.send(m)};
-    var fail=function(){st.textContent='الرسالة ما اتبعتتش. اتأكد من الإنترنت، ولو اتكررت كلّم المدير.'};
+    var fail=function(){say('الرسالة ما اتبعتتش. اتأكد من الإنترنت، ولو اتكررت كلّم المدير.')};
     var cur='',say=function(t){cur=t;st.textContent=t},trN=0,trSaid=function(){return cur==='جاري الترجمة...'||cur.indexOf('أول مرة بس')===0},hush=function(t){if(cur===t)say('')},back=function(t){ta.value=ta.value?ta.value+'\n'+t:t;draftSet(ta.value);size();fail()};
     /* gives the message its English text when it is Arabic and the switch is on; without a translation the message still goes */
     var withEn=function(m){var ai=!TRN.ok&&vaiOn()&&taiOn();if(!m.text||!isAr(m.text)||!(ai||TRN.on&&TRN.ok))return Promise.resolve(m);trN++;say('جاري الترجمة...');return Promise.race([ai?taiText(m.text):trText(m.text,'en',say),new Promise(function(r,x){setTimeout(function(){TRN.slow=!ai&&!TRN.rdy;x(new Error('slow'))},ai?12000:TRN.slow&&!TRN.rdy?1500:12000)})]).then(function(r){trN--;m.en=r;if(!trN&&trSaid())say('');return m},function(){trN--;say('الرسالة اتبعتت من غير ترجمة. الترجمة مش متاحة على الجهاز ده دلوقتي.');return m})};
@@ -4827,7 +4827,7 @@ function makeBackup(msg){
   }).catch(function(){if(msg)msg.textContent='تعذر حفظ النسخة.'});
 }
 function restoreBackup(file,msg){
-  return file.text().then(function(t){var j=JSON.parse(t);if(!j||j.app!=='metaplex-steel'||!j.data)throw new Error('bad');return fullLog().then(function(){return j})}).then(function(j){
+  return file.text().then(function(t){var j=JSON.parse(t);if(!j||j.app!=='metaplex-steel'||!j.data)throw new Error('bad');return fullLog().then(function(){return j},function(){throw new Error('net')})}).then(function(j){
     var cnt={},files=j.files||{},have={};COLS.forEach(function(c){(D[c]||[]).forEach(function(r){have[c+'/'+r.id]=1})});
     /* safety: skip records with no id, ids repeated inside the file, and an order whose number already exists under another id (plus its records), so a restore can never create a duplicate order */
     var nos={},skipO={},skipped=0,shut={},nlock=0;D.orders.forEach(function(o){var k=normNo(o.no);if(k)nos[k]=o.id;if(isLocked(o))shut[o.id]=1});
@@ -4851,7 +4851,7 @@ function restoreBackup(file,msg){
     if(msg)msg.textContent='جاري الاسترجاع...';BULK=!usingDb;
     var sk=(skipped?' اتساب '+skipped+' سجل (رقم أوردر موجود قبل كده تحت سجل تاني، أو سجل من غير رقم).':'')+(nlock?' 🔒 اتساب '+nlock+' سجل تبع أوردرات مقفولة (افتح الأوردر الأول لو محتاجهم).':'');
     return jobs.then(endBulk,function(e){endBulk();throw e}).then(function(){logAct('backup.restore','','استرجاع من نسخة احتياطية: '+(file.name||'')+' · السجلات اللي رجعت: '+added,Object.keys(cnt).map(function(c){return c+': '+cnt[c]}).concat(nf?['ملفات: '+nf]:[]).concat(nmiss?['ملفات ناقصة: '+nmiss]:[]).concat(skipped?['اتساب: '+skipped]:[]).concat(nlock?['اتساب (أوردرات مقفولة): '+nlock]:[]));if(msg)msg.textContent=(added?'✓ اترجع '+added+' سجل'+(cnt.orders?' ('+cnt.orders+' أوردر)':'')+(nf?' و'+nf+' ملف':'')+'. البيانات اللي كانت موجودة فضلت زي ما هي.':'كل اللي في النسخة موجود أصلًا. مفيش حاجة اتغيرت.')+(nmiss?' ⚠ '+nmiss+' ملف مكانش في النسخة أو تعذر حفظه (السجل اترجع من غيره).':'')+(ngone?' ⚠ '+ngone+' ملف مش موجود في التخزين، فما اترجعش.':'')+sk;render()});
-  }).catch(function(){if(msg)msg.textContent='الملف ده مش نسخة احتياطية من السيستم ده.'});
+  }).catch(function(e){if(msg)msg.textContent=e&&e.message==='net'?'تعذر تحميل السجل القديم. جرّب تاني بعد شوية.':'الملف ده مش نسخة احتياطية من السيستم ده.'});
 }
 function openBackup(){
   var msg=h('div',{class:'msg',role:'status',style:'color:inherit'}),lb=lastBackup();
