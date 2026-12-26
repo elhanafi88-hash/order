@@ -448,6 +448,14 @@ function groupByClient(list){var order=[],g={};list.forEach(function(x){var c=cl
   return order.map(function(c){return {c:c,list:g[c]}})}
 /* order numbers compare without case or extra spaces, so '3104' and ' 3104 ' are the same order */
 function normNo(v){return String(v==null?'':v).replace(/\s+/g,' ').trim().toUpperCase()}
+/* what the user typed as a PDO number, cleaned: Arabic digits to English, and 'PDO 3091' / 'PDO No. 3091' / '#3091' to '3091' */
+function pdoClean(v){return String(v==null?'':v).replace(/[٠-٩]/g,function(d){return d.charCodeAt(0)-0x660}).replace(/[۰-۹]/g,function(d){return d.charCodeAt(0)-0x6F0}).replace(/\s+/g,' ').trim().replace(/^PDO[\s_:.#\-]*(?:NO[\s_:.#\-]*)?(?=\d)/i,'').replace(/^#\s*(?=\d)/,'')}
+/* a real PDO number is digits only. '' = fine, else why it is refused */
+function pdoBad(no){
+  if(/^\d{3,6}$/.test(no))return '';
+  var m=/^(\d{3,6})[\s_\-]*R(?:EV)?[\s_.\-]*\d+$/i.exec(no);
+  return m?'ده تعديل (Revision) على أوردر '+m[1]+'، مش أوردر جديد. عدّل أوردر '+m[1]+' نفسه.':'لازم رقم PDO الحقيقي: أرقام بس، من 3 لـ 6 أرقام (مثال: 3091). مفيش أوردر بيتسجّل من غيره.';
+}
 function ordLabel(o){return (o.no||'')+' · '+(pj(o)||'')}
 
 /* ---------- storage ---------- */
@@ -2780,8 +2788,7 @@ function openOrder(id){
         h('button',{class:'btn small',type:'button','aria-label':'مسح الخامة',onclick:function(){mats.splice(i,1);drawMats()}},'✕')));
     });
   }
-  var nextNo='ORD-'+String(D.orders.reduce(function(m,x){var r=/(\d+)\s*$/.exec(x.no||'');return r?Math.max(m,+r[1]):m},0)+1).padStart(3,'0');
-  var f={no:inp('o-no','text',o?o.no:nextNo),pdate:inp('o-pdate','date',o?o.pdoDate||'':today()),title:inp('o-title','text',o?o.title:''),due:inp('o-due','date',o?o.due:''),site:inp('o-site','text',o?o.site:''),
+  var f={no:inp('o-no','text',o?o.no:'',{placeholder:'مثال: 3091'}),pdate:inp('o-pdate','date',o?o.pdoDate||'':today()),title:inp('o-title','text',o?o.title:''),due:inp('o-due','date',o?o.due:''),site:inp('o-site','text',o?o.site:''),
     owner:h('select',{id:'o-owner'}),division:sel('o-div',DIVS,o?divOf(o):(S.impdv||(S.dv==='bracket'?'bracket':'steel'))),status:sel('o-status',[['active','نشط'],['hold','موقوف'],['cancel','ملغي']],o?o.status||'active':'active'),
     start:inp('o-start','date',o?o.startDate:''),pe:inp('o-pe','date',o?o.prodEnd||'':''),
     gd:inp('o-gd','number',o&&o.galvDays!=null?o.galvDays:'',{min:'0',placeholder:'3'}),fdd:inp('o-fd','number',o&&o.finDays!=null?o.finDays:'',{min:'0',placeholder:'2'}),
@@ -2823,7 +2830,12 @@ function openOrder(id){
   function save(){
     err.className='msg';
     var no=f.no.value.trim(),its=items.map(itemFromRow).filter(function(i){return i.name&&i.qty>0});
-    if(!no){err.textContent='اكتب رقم أمر الإنتاج.';return}
+    /* an older order without a PDO number can still be edited while its number stays as it is */
+    if(!o||normNo(no)!==normNo(o.no)){
+      no=pdoClean(no);var bad0=no?pdoBad(no):'اكتب رقم الـ PDO. مفيش أوردر بيتسجّل من غيره.';
+      if(bad0){err.textContent=bad0;f.no.classList.add('need');f.no.focus();return}
+      f.no.value=no;f.no.classList.remove('need');
+    }
     if(!f.site.value.trim()&&!f.title.value.trim()){err.textContent='اكتب اسم المشروع.';return}
     if(D.orders.some(function(x){return normNo(x.no)===normNo(no)&&(!o||x.id!==o.id)})){err.textContent='رقم الأوردر ده موجود قبل كده.';return}
     if(o&&isStale('orders',o.id,o.updatedAt||'')){err.textContent=CONFLICT_MSG;return}
@@ -2866,7 +2878,7 @@ function openOrder(id){
   }
   openModal(o?'تعديل أوردر '+o.no:'أوردر جديد',body,true);
   upd();
-  setTimeout(function(){f.title.focus()},30);
+  setTimeout(function(){(o?f.title:f.no).focus()},30);
 }
 function holdBar(o){
   if(o.status==='cancel'||isLocked(o))return null;
@@ -3144,6 +3156,8 @@ function pdoClient(lines){
 }
 function projOf(t){var seg=String(t||'').split('|').map(function(x){return x.trim()}).filter(function(x){return x&&!/^(DENPLEX|FIBREX)\b/i.test(x)&&!/^UNEC/i.test(x)&&!/^SMD-/i.test(x)&&!/^CASE\b/i.test(x)&&!/^PDO\b/i.test(x)});return seg[0]||''}
 var pdfNew=[];
+/* after a PDF import: say what the file could not give, so the order is not left without it */
+function pdfMiss(id){var o=orderOf(id)||D.orders.filter(function(z){return z.id===id})[0],m=[];if(!o)return '';if(!o.due)m.push('ميعاد التسليم');if(!clientOf(o))m.push('العميل');return m.length?' ⚠ ناقص: '+m.join(' و')+'.':''}
 function newOrderFromPdf(f,force){
   return f.arrayBuffer().then(parsePdo).then(function(r){
     if(!r.no){var e=new Error('no');e.scan=r.scan;throw e}
@@ -3160,7 +3174,7 @@ function newOrderFromPdf(f,force){
       var rec={id:newId(),orderId:id,kind:'order',name:f.name,assetId:u.id,size:u.sizeBytes,type:u.contentType,date:today(),createdAt:new Date().toISOString()};
       D.docs.push(rec);logFile(rec);return persist('docs',rec);
     }).catch(function(){}).then(function(){return addMats(id,r.mats)}).then(function(n){
-      return (isNew?'اتعمل أوردر '+r.no+' · ':'الأوردر '+r.no+' موجود · ')+'اتضاف '+n+' خامة'+(ni?' و'+ni+' رسمة':'')+'.';
+      return (isNew?'اتعمل أوردر '+r.no+' · ':'الأوردر '+r.no+' موجود · ')+'اتضاف '+n+' خامة'+(ni?' و'+ni+' رسمة':'')+'.'+pdfMiss(id);
     });
   }).catch(function(e){
     if(e&&e.dup)return f.name+': '+dupText(e.dup[0])+'. مااتسجّلش لسه — راجعه في الشاشة اللي ظهرت.';
@@ -4422,6 +4436,9 @@ Object.assign(FULL,{"🏠 الداش بورد":"🏠 Dashboard","إجمالي ا
   "محتاج نظرة سريعة":"Needs a quick look","متأخر عن ميعاد التسليم":"Past the delivery date","تسليمه خلال 7 أيام":"Due in the next 7 days","في الجلفنة من 7 أيام أو أكتر":"At galvanizing for 7+ days","فيه قطع مرفوضة في الفحص":"Has pieces rejected in inspection","أولوية":"Priority","من غير ميعاد تسليم":"No delivery date","من غير رقم PDO":"No PDO number","وقف بعد ما بدأ":"Stalled after start",
   "القطع":"Pieces","قطعة مطلوبة في كل الأوردرات":"pcs required in all orders","عند الجلفنة دلوقتي":"At galvanizing now","المتبقي في الأوردرات المفتوحة":"Still to deliver in open orders","حركة آخر 7 أيام":"Last 7 days","راح الجلفنة":"Sent to galvanizing","رجع من الجلفنة":"Back from galvanizing","خامة محتاجة شراء":"materials to buy","العملاء":"Clients","أوردرات مفتوحة":"Open orders","نسبة التسليم":"Delivered %"});
 Object.assign(HELP,{"🏠 الداش بورد":["نظرة سريعة على الشغل كله: كام أوردر في كل مرحلة، واللي محتاج متابعة، والقطع، والعملاء. اضغط على أي رقم يطلعلك أوردراته.","The whole workshop at a glance: orders in every stage, what needs attention, pieces and clients. Click any number to see its orders."]});
+Object.assign(FULL,{"اكتب رقم الـ PDO. مفيش أوردر بيتسجّل من غيره.":"Enter the PDO number. No order is saved without it.","لازم رقم PDO الحقيقي: أرقام بس، من 3 لـ 6 أرقام (مثال: 3091). مفيش أوردر بيتسجّل من غيره.":"Enter the real PDO number: digits only, 3 to 6 digits (example: 3091). No order is saved without it.","مثال: 3091":"Example: 3091"});
+PAT.push([/^ده تعديل \(Revision\) على أوردر (\d+)، مش أوردر جديد\. عدّل أوردر \d+ نفسه\.$/g,function(m,a){return 'This is a revision of order '+a+', not a new order. Edit order '+a+' itself.'}],
+  [/⚠ ناقص: ميعاد التسليم والعميل\./g,function(){return '⚠ Missing: delivery date and client.'}],[/⚠ ناقص: ميعاد التسليم\./g,function(){return '⚠ Missing: delivery date.'}],[/⚠ ناقص: العميل\./g,function(){return '⚠ Missing: client.'}]);
 PAT.push([/^في ([\d,]+) أوردر$/g,function(m,a){return 'in '+a+(a==='1'?' order':' orders')}]);
 var LET=/[ء-ي]/,AR=/[؀-ۿ]/;
 var keys=Object.keys(DICT).sort(function(a,b){return b.length-a.length});
