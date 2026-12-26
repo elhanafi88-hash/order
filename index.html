@@ -3244,7 +3244,7 @@ function openCard(make,text,name){
   /* on a computer WhatsApp breaks the emoji of a text that comes from a link, so it goes without them */
   function wa(){var t=text(lang);if(!touch())t=t.replace(/\p{Extended_Pictographic}\uFE0F? */gu,'');window.open('https://wa.me/?text='+encodeURIComponent(t),'_blank','noopener')}
   /* computer: WhatsApp opens empty, so that the only thing to send is the pasted picture. The choice (browser or program) is remembered. */
-  function openWa(k){try{localStorage.setItem('mx-wa',k)}catch(e){}if(k==='app')location.href='whatsapp://';else window.open('https://web.whatsapp.com/','_blank','noopener')}
+  function openWa(k){try{localStorage.setItem('mx-wa',k)}catch(e){}if(k==='app'){var fr=h('iframe',{src:'whatsapp://',style:'display:none'});document.body.appendChild(fr);setTimeout(function(){fr.remove()},4000)}else window.open('https://web.whatsapp.com/','_blank','noopener')}
   function steps(copied){var last='';try{last=localStorage.getItem('mx-wa')||''}catch(e){}
     function b(k,t){return h('button',{class:'btn'+(last===k?' primary':''),type:'button',onclick:function(){openWa(k);steps(copied)}},t)}
     st.className='wa-st';st.textContent='';add(st,[h('b',null,copied?'✓ الصورة اتنسخت':'✓ الصورة اتحفظت على الجهاز'),h('div',null,'1. افتح واتساب:'),h('div',{class:'bar'},b('web','WhatsApp Web'),b('app','برنامج واتساب')),h('div',null,'2. اختار الشخص أو الجروب.'),copied?h('div',null,'3. دوس Ctrl+V، هتظهر الصورة، ودوس إرسال.'):h('div',null,'3. اسحب الصورة من التنزيلات على الشات، ودوس إرسال.')]);
