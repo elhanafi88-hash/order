@@ -3265,8 +3265,8 @@ function openCard(make,text,name){
 window.addEventListener('beforeunload',function(e){if(CH.q>0){e.preventDefault();e.returnValue='';return ''}});
 var CH={ok:false,play:{},q:0,stick:true,L:[],n:0,on:false,first:true,err:false,el:null,draft:'',img:{},seen:''};
 try{CH.seen=localStorage.getItem('mx-chat-seen')||''}catch(e){}
-/* becomes true together with publishing the o_chat part of firestore.rules: before that staff could read but not send */
-var CHAT_TEAM=false;
+/* true since the o_chat part of firestore.rules was published (26 Dec 2026) */
+var CHAT_TEAM=true;
 function chPerm(){return usingDb&&!!(db&&db.chat)&&myPerm('chat')&&(isMgr()||CHAT_TEAM)}
 /* staff see the tab once the storage has answered: if its rules do not know the chat yet, nothing broken is shown */
 function mayChat(){return chPerm()&&(isMgr()||CH.ok)}
