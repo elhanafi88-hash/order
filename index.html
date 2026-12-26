@@ -3350,11 +3350,12 @@ function vcOpen(host,say,done,closed){
     url=URL.createObjectURL(b);var src=lang.slice(0,2),tx=h('textarea',{class:'in',rows:'2',maxlength:'2000',dir:'auto','aria-label':'الكلام بالإنجليزي',placeholder:'اكتب الكلام بالإنجليزي (اختياري)'}),or=h('div',{class:'vc-live','data-noi18n':'',dir:'auto'},src==='en'?'':said),sb=h('button',{class:'btn primary',type:'button',onclick:go2},'ابعت');
     var kb=h('button',{class:'btn',type:'button',onclick:close},'امسح'),ab=h('button',{class:'btn',type:'button',onclick:function(){URL.revokeObjectURL(url);url='';start()}},'سجّل تاني');
     function lock(v){busy=v;[sb,kb,ab,gb].forEach(function(b){if(b)b.disabled=v})}
-    var tr=null,gb=!said&&vaiOn()?h('button',{class:'btn vc-ai',type:'button',onclick:function(){if(busy)return;lock(true);say('جاري كتابة الكلام بالإنجليزي...');
-      vaiText(b).then(function(r){lock(false);if(dead)return;if(!r.english&&!r.said){say('مفيش كلام واضح في التسجيل.');return}tr=r;or.textContent=r.said!==r.english?r.said:'';tx.value=r.english;if(!tx.isConnected)or.insertAdjacentElement('afterend',tx);if(ai)ai.remove();say('راجع الكلام والأرقام قبل ما تبعت.')},
+    var tr=null,gb=!said&&vaiOn()?h('button',{class:'btn vc-ai',type:'button',onclick:function(){if(busy)return;lock(true);kb.disabled=false;say('جاري كتابة الكلام بالإنجليزي...');
+      vaiText(b).then(function(r){lock(false);if(dead)return;if(!r.english&&!r.said){say('مفيش كلام واضح في التسجيل.');return}tr=r;or.textContent=r.said!==r.english?r.said:'';if(!tx.value.trim())tx.value=r.english;if(!tx.isConnected)or.insertAdjacentElement('afterend',tx);if(ai)ai.remove();say('راجع الكلام والأرقام قبل ما تبعت.')},
         function(e){lock(false);if(dead)return;try{console.warn('voice-ai',e)}catch(x){}say('الكتابة ما اشتغلتش. ابعت الصوت بس أو جرّب تاني.'+(isMgr()?' ('+String(e&&(e.code||e.message)||e).slice(0,140)+')':''))})}},'✍ حوّله لكتابة إنجليزي'):null,
       ai=gb?h('div',{class:'vc-aib'},gb,h('span',{class:'small-t'},'التسجيل ده هيروح لخدمة Gemini من Google. ماتعملهاش لو فيه أسعار أو مرتبات أو بيانات عملاء.')):null;
-    function go2(){if(busy)return;lock(true);var en=tx.value.trim();say('جاري الإرسال...');done(b,secs,tr?(tr.said||en):src==='en'?en:said,tr?(tr.said&&tr.said!==tr.english?en:''):src==='en'?'':en).then(function(){say('');close()},function(){lock(false);say('التسجيل ما اتبعتش. اتأكد من الإنترنت وجرّب تاني.')})}
+    function go2(){if(busy)return;lock(true);var en=tx.value.trim();say('جاري الإرسال...');/* Gemini's own words go along only while the English was not corrected, so two different numbers are never sent together */
+      var both=tr&&en&&en===tr.english&&tr.said&&tr.said!==en;done(b,secs,tr?(both?tr.said:en):src==='en'?en:said,tr?(both?en:''):src==='en'?'':en).then(function(){say('');close()},function(){lock(false);say('التسجيل ما اتبعتش. اتأكد من الإنترنت وجرّب تاني.')})}
     host.textContent='';add(host,[h('audio',{controls:'controls',src:url}),or,SR&&wr||said?tx:null,ai,h('div',{class:'bar'},kb,ab,h('span',{class:'sp'}),sb)]);
     if(!said){if(SR&&wr)say('الكلام ما اتكتبش. اكتبه بنفسك أو ابعت الصوت بس.');return}
     if(src==='en'){tx.value=said;return}
