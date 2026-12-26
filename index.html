@@ -91,6 +91,8 @@ body.ltr tr.rowbr td:first-child{box-shadow:inset 4px 0 0 var(--s-back)}
 .in{border:1px solid var(--line);background:var(--surface);border-radius:6px;padding:7px 10px;min-height:36px}
 .grow{flex:1;min-width:160px;max-width:440px}
 @media (max-height:760px){.tabs{position:static}}
+/* phone: the tabs are one row that slides, instead of filling the whole screen */
+@media (max-width:700px){.tabs{position:sticky;flex-wrap:nowrap;overflow-x:auto;scrollbar-width:none;-webkit-overflow-scrolling:touch} .tabs::-webkit-scrollbar{display:none} .tabs>*{flex:none}}
 .sp{flex:1}
 .auto{color:var(--s-prod);font-style:italic}
 .auto::before{content:'⚙ ';font-style:normal}
@@ -373,7 +375,7 @@ tr.og td.oh.click:nth-child(2){min-width:170px}
 .st-g{display:grid;grid-template-columns:repeat(auto-fit,minmax(230px,1fr));gap:8px;margin:12px 0} .st-ck{display:flex;gap:10px;align-items:center;min-height:44px;padding:8px 12px;border:1px solid var(--line);border-radius:8px;cursor:pointer} .st-ck input{width:20px;height:20px;flex:none;margin:0} .st-ck.off{opacity:.55} .st-all,.st-mgr{grid-column:1/-1;font-weight:700}
 .btn.wa{display:inline-flex;align-items:center;gap:8px;border:0;color:#fff;font-weight:700;background:linear-gradient(135deg,#1FA855,#0B7A5B);box-shadow:0 3px 10px rgba(11,122,91,.32)} .btn.wa:hover{filter:brightness(1.08)} .btn.wa:disabled{opacity:.55} .btn.wa svg{flex:none} [dir=rtl] .btn.wa svg{transform:scaleX(-1)} .wa-big{min-height:50px;padding-inline:24px;font-size:17px}
 .wa-img{display:block;width:100%;max-width:430px;min-height:200px;margin:0 auto 12px;border-radius:14px;border:1px solid var(--line);box-shadow:0 8px 26px rgba(0,0,0,.16);background:var(--surface-2)}
-.ch{display:flex;flex-direction:column;gap:8px;max-width:860px;width:100%;margin:0 auto;height:calc(100dvh - 24px);min-height:360px;max-height:900px;scroll-margin-top:calc(var(--tabh,0px) + 8px)} body.has-bar .ch{height:calc(100dvh - 104px)} .ch-h{flex-wrap:wrap} .ch-h .btn,.ch-h .chip{white-space:normal;max-width:100%} .ch-l{display:flex;flex-direction:column;gap:8px;flex:1;min-height:0;overflow-y:auto;overscroll-behavior:contain;padding:12px;border-radius:12px;background:var(--bg)} .ch-l>.empty{margin:auto}
+.ch{display:flex;flex-direction:column;gap:8px;max-width:860px;width:100%;margin:0 auto;height:calc(100dvh - var(--tabh,0px) - 24px);min-height:360px;max-height:900px;scroll-margin-top:calc(var(--tabh,0px) + 8px)} body.has-bar .ch{height:calc(100dvh - var(--tabh,0px) - 104px)} .ch-h{flex-wrap:wrap} .ch-h .btn,.ch-h .chip{white-space:normal;max-width:100%} .ch-l{display:flex;flex-direction:column;gap:8px;flex:1;min-height:0;overflow-y:auto;overscroll-behavior:contain;padding:12px;border-radius:12px;background:var(--bg)} .ch-l>.empty{margin:auto}
 .ch-day{text-align:center;margin:6px 0} .ch-day span{font-size:12px;padding:3px 12px;border-radius:99px;background:var(--surface);color:var(--muted)}
 .ch-m{align-self:flex-start;max-width:min(78%,560px);padding:8px 12px;border-radius:4px 16px 16px 16px;background:var(--surface);border:1px solid var(--line);border-inline-start:4px solid var(--c);overflow-wrap:anywhere} .ch-m.same{margin-top:-4px} .ch-m.me{align-self:flex-end;border-radius:16px 4px 16px 16px;border:1px solid color-mix(in srgb,var(--accent) 35%,transparent);background:color-mix(in srgb,var(--accent) 13%,var(--surface))}
 .ch-or{margin-top:4px;padding-top:4px;border-top:1px dashed var(--line);font-size:13px;color:var(--muted)} .ch-tr{border:0;background:none;padding:2px 0;font-size:12px;color:var(--s-prod);cursor:pointer}
@@ -3300,7 +3302,7 @@ function vChat(){
     box.addEventListener('scroll',function(){CH.stick=box.scrollHeight-box.scrollTop-box.clientHeight<90},{passive:true});
     CH.el={el:el,box:box,st:st,ta:ta,size:size};
   }
-  setTimeout(function(){var E=CH.el;if(!E.el.isConnected)return;if(E.ta.value!==CH.draft){E.ta.value=CH.draft;E.size()}chStart();chSee();chDraw();E.el.scrollIntoView({block:'start'});E.box.scrollTop=E.box.scrollHeight},0);
+  setTimeout(function(){var E=CH.el;if(!E.el.isConnected)return;if(E.ta.value!==CH.draft){E.ta.value=CH.draft;E.size()}chStart();chSee();chDraw();topScroll();E.el.scrollIntoView({block:'start'});E.box.scrollTop=E.box.scrollHeight},0);
   return CH.el.el;
 }
 /* ===== end CHAT ===== */
@@ -3408,8 +3410,10 @@ function topScroll(){
 window.addEventListener('resize',function(){if(rt)return;sched()});
 function render(focusId){
   compute();onlyBar();
-  var tabs=$('tabs');tabs.textContent='';
+  var tabs=$('tabs'),tsl=tabs.scrollLeft,tcur=tabs.getAttribute('data-t');tabs.textContent='';
   TABS.forEach(function(t){tabs.appendChild(h('button',{class:'tab',type:'button','aria-current':S.tab===t[0]?'page':null,onclick:function(){go(t[0])}},t[0]==='chat'?h('span',null,t[1]):t[1],t[0]==='chat'?chBadge(h('b',{class:'bell-n num ch-b'})):null))});
+  tabs.scrollLeft=tsl;
+  if(tcur!==S.tab){tabs.setAttribute('data-t',S.tab);setTimeout(function(){var tc=tabs.querySelector('[aria-current]');if(!tc||tabs.scrollWidth<=tabs.clientWidth+2)return;var a=tc.getBoundingClientRect(),b=tabs.getBoundingClientRect();tabs.scrollLeft+=a.left+a.width/2-b.left-b.width/2},80)}
   /* the chat keeps its own box, so typing and scrolling are not disturbed when other data changes */
   var v=$('view');if(S.tab==='chat'&&CH.el&&CH.el.el.parentNode===v&&mayChat())return;v.textContent='';add(v,VIEWS[S.tab]());
   topScroll();
