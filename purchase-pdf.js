@@ -336,8 +336,8 @@
   function openRequest(dateIso, orderId) {
     if (typeof dateIso !== 'string') dateIso = today();
     var w = window.open('', '_blank');
-    if (!w) { alert('المتصفح منع فتح نافذة جديدة — اسمح بالـ popups للموقع ده'); return; }
-    w.document.open(); w.document.write(buildHTML(dateIso, orderId || '')); w.document.close();
+    if (!w) { alert((window.__trMsg||String)('المتصفح منع فتح نافذة جديدة — اسمح بالـ popups للموقع ده')); return; }
+    w.document.open(); w.document.write(buildHTML(dateIso, orderId || '')); w.document.close(); if (window.__trDoc) window.__trDoc(w);
     wire(w.document);
   }
 

@@ -90,7 +90,7 @@
         el("button", { type: "button", class: "btn primary", text: "الدخول بحساب Google", on: { click: function () { googleSignIn(msg); } } })
       ])
     ]);
-    dlg = el("div", { class: "mx-scrim", dir: "rtl", lang: "ar", "data-noi18n": "" }, [card]);
+    dlg = el("div", { class: "mx-scrim", dir: "auto" }, [card]);
     dlg.addEventListener("click", function (e) { if (e.target === dlg) dlg.hidden = true; });
     document.body.appendChild(dlg);
   }
@@ -103,7 +103,7 @@
         el("button", { type: "button", class: "btn primary", text: "خروج والدخول بحساب تاني", on: { click: function () { auth.signOut(); } } })
       ])
     ]);
-    var box = el("div", { class: "mx-scrim", dir: "rtl", lang: "ar", "data-noi18n": "" }, [card]);
+    var box = el("div", { class: "mx-scrim", dir: "auto" }, [card]);
     document.body.appendChild(box);
   }
 
@@ -119,7 +119,6 @@
       document.body.classList.add("mx-readonly");
       openLogin(); /* the data is for signed-in staff only, so ask right away */
     }
-    b.setAttribute("data-noi18n", "");
     bar.appendChild(b);
   }
   ready.then(function () {
@@ -156,7 +155,7 @@
     PENDING++;
     var t = setTimeout(function () {
       if (slowNote) return;
-      slowNote = el("div", { class: "mx-msg", role: "status", "data-noi18n": "", style: "position:fixed;bottom:12px;inset-inline-start:12px;z-index:9999;background:#fff3cd;color:#664d03;padding:8px 12px;border-radius:8px;box-shadow:0 2px 8px rgba(0,0,0,.2)", text: "⚠ التعديلات لسه ما اتحفظتش: اتأكد من الإنترنت ومتقفلش الصفحة." });
+      slowNote = el("div", { class: "mx-msg", role: "status", style: "position:fixed;bottom:12px;inset-inline-start:12px;z-index:9999;background:#fff3cd;color:#664d03;padding:8px 12px;border-radius:8px;box-shadow:0 2px 8px rgba(0,0,0,.2)", text: "⚠ التعديلات لسه ما اتحفظتش: اتأكد من الإنترنت ومتقفلش الصفحة." });
       document.body.appendChild(slowNote);
     }, 8000);
     function done() { clearTimeout(t); PENDING--; if (!PENDING && slowNote) { slowNote.remove(); slowNote = null; } }
