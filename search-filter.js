@@ -112,7 +112,11 @@
     requestAnimationFrame(function () { pending = false; apply(); });
   }
 
-  input.addEventListener('input', schedule);
+  input.addEventListener('input', function () {
+    // الداش بورد مفيهاش قايمة أوردرات: أول ما تكتب بيفتح الأوردرات ويدور فيها
+    if (input.value.trim() && view.querySelector('.db-top') && window.mxFindOrder) window.mxFindOrder();
+    schedule();
+  });
   bar.querySelector('#sf-clear').addEventListener('click', function () {
     input.value = ''; apply(); input.focus();
   });
