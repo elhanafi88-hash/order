@@ -8,7 +8,7 @@
    Add ?local=1 to the address to open the page on this browser's own data for one visit. */
 (function () {
   "use strict";
-  var SH = window.MX_SHARED = { configured: false, active: false, source: "", url: "", signedIn: false, error: "", email: "", denied: false };
+  var SH = window.MX_SHARED = { configured: false, active: false, source: "", url: "", signedIn: false, error: "", email: "", denied: false, role: "", owner: false };
   var CFG = window.MX_FIREBASE;
   if (!CFG || !CFG.apiKey || !CFG.projectId) return; /* not configured: the page runs on this browser's own data */
   SH.configured = true; SH.source = "code"; SH.url = "Firebase · " + CFG.projectId;
@@ -20,6 +20,8 @@
     auth = firebase.auth(); fs = firebase.firestore();
   } catch (e) { SH.error = "badcfg"; return; }
   SH.active = true;
+  /* the one account that always has full access (also written in firestore.rules); everybody else gets a role from o_staff/{email} */
+  var OWNER = "elhanafi88@gmail.com", ROLE_PAGE = { shop: "shop", store: "store" };
   var P = "o_";
   function C(col) { return fs.collection(P + col); }
 
@@ -31,7 +33,18 @@
       first = false; user = u; SH.signedIn = !!u; SH.email = u ? (u.email || "") : "";
       if (!u) { readyRes(null); return; }
       /* check once that this account may read the data, so a refused account gets a clear message */
-      C("settings").limit(1).get().then(function () { readyRes(u); }, function (e) {
+      var mail = SH.email.toLowerCase();
+      SH.owner = mail === OWNER;
+      (SH.owner ? Promise.resolve("manager") : C("staff").doc(mail).get().then(function (s) { return s.exists ? (s.data().role || "") : ""; })).then(function (role) {
+        SH.role = role;
+        if (role !== "manager" && !ROLE_PAGE[role]) { SH.denied = true; readyRes(u); return; }
+        /* workshop and store accounts always open their own page */
+        var pg = ROLE_PAGE[role];
+        if (pg && !(new RegExp("[?&]" + pg + "=1(&|$)")).test(location.search || "")) { location.replace(location.pathname + "?" + pg + "=1"); return; }
+        return C("settings").limit(1).get().then(function () { readyRes(u); });
+      }).catch(function (e) {
+        /* the role could not be read (weak internet): never guess it */
+        if (!SH.owner && !SH.role) { SH.denied = true; SH.roleError = !(e && e.code === "permission-denied"); }
         if (e && e.code === "permission-denied") SH.denied = true;
         readyRes(u);
       });
@@ -83,8 +96,8 @@
   }
   function showDenied() {
     var card = el("div", { class: "mx-card" }, [
-      el("h2", { text: "الحساب ده مالوش صلاحية" }),
-      el("p", { class: "mx-sub", text: "الحساب " + SH.email + " مش مسموح له يفتح بيانات الأوردرات. ادخل بحساب تاني، أو خلي المسؤول يضيف صلاحيته في قواعد Firebase." }),
+      el("h2", { text: SH.roleError ? "مشكلة في الاتصال" : "الحساب ده مالوش صلاحية" }),
+      el("p", { class: "mx-sub", text: SH.roleError ? "تعذر التأكد من صلاحية الحساب. اتأكد من الإنترنت وحدّث الصفحة." : "الحساب " + SH.email + " مش مسموح له يفتح بيانات الأوردرات. ادخل بحساب تاني، أو خلي المسؤول يضيف صلاحيته في قواعد Firebase." }),
       el("div", { class: "mx-row" }, [
         el("button", { type: "button", class: "btn", text: "إغلاق", on: { click: function () { box.hidden = true; } } }),
         el("button", { type: "button", class: "btn primary", text: "خروج والدخول بحساب تاني", on: { click: function () { auth.signOut(); } } })
@@ -230,6 +243,13 @@
         }
       };
     }
+  };
+
+  /* who may open the system (owner only; the rules refuse everybody else) */
+  db.staff = {
+    list: function () { return C("staff").get().then(function (s) { return s.docs.map(function (d) { return Object.assign({ id: d.id }, d.data()); }); }); },
+    set: function (email, o) { return wrap(function () { return C("staff").doc(email).set({ role: o.role, name: o.name || "", at: new Date().toISOString() }); }); },
+    remove: function (email) { return wrap(function () { return C("staff").doc(email).delete(); }); }
   };
 
   /* the whole activity log (older than the first LOG_DAYS days too); resolves when it is in the page */

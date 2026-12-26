@@ -1,23 +1,40 @@
 rules_version = '2';
 // METAPLEX STEEL orders — Firestore rules for the Firebase project "metaplex-orders".
 // Paste into Firebase console → Firestore Database → Rules → Publish.
-// Only the Google accounts listed in staff() can read or write. To add someone, add their Gmail to the list and publish again.
+// The owner always has full access. Everybody else gets a role from o_staff/{email}, which only the owner can change
+// (in the system: 👷 → 👥 صلاحيات الموظفين), so these rules do not need publishing again to add a person.
+//   manager: everything except changing who has access
+//   shop:    reads the data; adds production, galvanizing and delivery records; records a galvanizing return
+//   store:   reads the data; changes the store and the order materials
 service cloud.firestore {
   match /databases/{database}/documents {
-    function staff() {
-      return request.auth != null
-        && request.auth.token.email_verified == true
-        && request.auth.token.email.lower() in [
-          'elhanafi88@gmail.com'
-        ];
+    function signed() { return request.auth != null && request.auth.token.email_verified == true; }
+    function mail() { return request.auth.token.email.lower(); }
+    function owner() { return signed() && mail() == 'elhanafi88@gmail.com'; }
+    function role() { return get(/databases/$(database)/documents/o_staff/$(mail())).data.role; }
+    function manager() { return owner() || (signed() && role() == 'manager'); }
+    function staff() { return owner() || (signed() && role() in ['manager', 'shop', 'store']); }
+
+    match /o_staff/{email} {
+      allow read: if owner() || (signed() && mail() == email);
+      allow write: if owner();
     }
-    // every collection of the app starts with "o_" (o_orders, o_mats, o_log, o_blobs, ...)
+    match /o_backups/{id} {
+      allow read, write: if manager();
+    }
+    // every other collection of the app starts with "o_" (o_orders, o_mats, o_log, o_blobs, ...)
     match /{col}/{id} {
-      allow read, write: if staff() && col.matches('o_.*');
+      allow read: if col.matches('o_.*') && !(col in ['o_staff', 'o_backups']) && staff();
+      allow write: if col.matches('o_.*') && !(col in ['o_staff', 'o_backups']) && manager();
+      allow create: if (col in ['o_prod', 'o_galv', 'o_deliv', 'o_log'] && signed() && role() == 'shop')
+                    || (col in ['o_stock', 'o_log'] && signed() && role() == 'store');
+      allow update: if (col == 'o_galv' && signed() && role() == 'shop')
+                    || (col in ['o_stock', 'o_mats'] && signed() && role() == 'store');
     }
     // parts of large files: o_blobs/{id}/c/{n}
     match /o_blobs/{id}/c/{part} {
-      allow read, write: if staff();
+      allow read: if staff();
+      allow write: if manager();
     }
   }
 }
