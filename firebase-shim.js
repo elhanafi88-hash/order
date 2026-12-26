@@ -43,6 +43,8 @@
         if (pg && !(new RegExp("[?&]" + pg + "=1(&|$)")).test(location.search || "")) { location.replace(location.pathname + "?" + pg + "=1"); return; }
         return C("settings").limit(1).get().then(function () { readyRes(u); });
       }).catch(function (e) {
+        /* the role could not be read (weak internet): never guess it */
+        if (!SH.owner && !SH.role) { SH.denied = true; SH.roleError = !(e && e.code === "permission-denied"); }
         if (e && e.code === "permission-denied") SH.denied = true;
         readyRes(u);
       });
@@ -94,8 +96,8 @@
   }
   function showDenied() {
     var card = el("div", { class: "mx-card" }, [
-      el("h2", { text: "الحساب ده مالوش صلاحية" }),
-      el("p", { class: "mx-sub", text: "الحساب " + SH.email + " مش مسموح له يفتح بيانات الأوردرات. ادخل بحساب تاني، أو خلي المسؤول يضيف صلاحيته في قواعد Firebase." }),
+      el("h2", { text: SH.roleError ? "مشكلة في الاتصال" : "الحساب ده مالوش صلاحية" }),
+      el("p", { class: "mx-sub", text: SH.roleError ? "تعذر التأكد من صلاحية الحساب. اتأكد من الإنترنت وحدّث الصفحة." : "الحساب " + SH.email + " مش مسموح له يفتح بيانات الأوردرات. ادخل بحساب تاني، أو خلي المسؤول يضيف صلاحيته في قواعد Firebase." }),
       el("div", { class: "mx-row" }, [
         el("button", { type: "button", class: "btn", text: "إغلاق", on: { click: function () { box.hidden = true; } } }),
         el("button", { type: "button", class: "btn primary", text: "خروج والدخول بحساب تاني", on: { click: function () { auth.signOut(); } } })

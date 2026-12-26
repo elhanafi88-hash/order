@@ -464,7 +464,7 @@ function groupByClient(list){var order=[],g={};list.forEach(function(x){var c=cl
 /* order numbers compare without case or extra spaces, so '3104' and ' 3104 ' are the same order */
 function normNo(v){return String(v==null?'':v).replace(/\s+/g,' ').trim().toUpperCase()}
 /* what the user typed as a PDO number, cleaned: Arabic digits to English, and 'PDO 3091' / 'PDO No. 3091' / '#3091' to '3091' */
-function pdoClean(v){return String(v==null?'':v).replace(/[٠-٩]/g,function(d){return d.charCodeAt(0)-0x660}).replace(/[۰-۹]/g,function(d){return d.charCodeAt(0)-0x6F0}).replace(/\s+/g,' ').trim().replace(/^PDO[\s_:.#\-]*(?:NO[\s_:.#\-]*)?(?=\d)/i,'').replace(/^#\s*(?=\d)/,'')}
+function pdoClean(v){return String(v==null?'':v).replace(/[٠-٩]/g,function(d){return d.charCodeAt(0)-0x660}).replace(/[۰-۹]/g,function(d){return d.charCodeAt(0)-0x6F0}).replace(/\s+/g,' ').trim().replace(/^PDO[\s_:.#\-]*(?:NO[\s_:.#\-]*)?(?=\d)/i,'').replace(/^#\s*(?=\d)/,'').replace(/^0+(?=\d{3,}$)/,'')}
 /* a real PDO number is digits only. '' = fine, else why it is refused */
 function pdoBad(no){
   if(/^\d{3,6}$/.test(no))return '';
@@ -2747,7 +2747,11 @@ function swReset(act){SW.act=act||'';SW.q='';SW.oid='';SW.vals={};SW.no='';SW.er
 function swPick(id){SW.oid=id;SW.vals={};SW.err='';SW.no=SW.act==='galv'?nextDn():'';render();window.scrollTo(0,0)}
 function swSave(){
   if(SW.busy)return;
-  var act=SW.act,o=orderOf(SW.oid);if(!o||lockStop(o))return;
+  /* the newest data first: while someone types, the page is not redrawn, so what is on the screen may be old */
+  compute();
+  var act=SW.act,xx=V.by[SW.oid],o=xx&&xx.o;
+  if(!o||xx.closed||o.status==='hold'||o.status==='cancel'){SW.oid='';SW.vals={};SW.err='';alertBox(!o?'الأوردر ده اتمسح. ما اتسجّلش حاجة.':'الأوردر ده بقى موقوف أو مقفول أو خلص. ما اتسجّلش حاجة.');render();return}
+  if([].some.call(document.querySelectorAll('.sw-n'),function(i){return i.validity&&i.validity.badInput})){SW.err='فيه خانة مكتوب فيها حاجة مش رقم. صلّحها الأول.';var ew=document.querySelector('.sw-err');if(ew)ew.remove();document.querySelector('.sw-save').insertAdjacentElement('beforebegin',h('div',{class:'msg sw-err',role:'alert'},SW.err));return}
   var x=calcOrder(o,agg()),lines=[],bad='',no=String(SW.no||'').trim();
   swRows(act,x).forEach(function(z){var v=SW.vals[z.c.it.id];if(v===''||v==null)return;var q=Number(v);
     if(!isFinite(q)||q<0){bad=bad||z.c.it.name+': اكتب عدد صحيح.';return}if(!q)return;
@@ -2761,7 +2765,7 @@ function swSave(){
   function done(ok){SW.busy=false;if(ok){swReset('');SW.ok=name+' · أوردر '+o.no+' · '+fq(tot)+' قطعة'}else SW.err='ما اتحفظش. اتأكد من الإنترنت وجرّب تاني.';render();window.scrollTo(0,0)}
   SW.busy=true;SW.err='';SW.ok='';
   if(act==='ret'){var want={};lines.forEach(function(l){want[l.itemId]=l.qty});var plan=galvPlan(galvOpen(o.id),want);
-    SW.busy=false;swReset('');quickReturn(plan,function(){render()});render();return}
+    render();quickReturn(plan,function(){render()},function(tot,fail){SW.busy=false;if(fail&&!(tot>0))SW.err='ما اتحفظش. اتأكد من الإنترنت وجرّب تاني.';else{swReset('');if(fail)alertBox('اتسجّل رجوع '+fq(tot)+' قطعة بس، والباقي ما اتحفظش. سجّل الباقي تاني.')}render()});return}
   var r={id:newId(),createdAt:new Date().toISOString(),orderId:o.id,lines:lines,date:today(),notes:''},col=act;
   if(act==='prod'){r.type='prod';r.by=curUser()}
   if(act==='galv'){r.dn=no;r.returns=[];['galvanizer','gAddr','gTel','delivTo'].forEach(function(k){r[k]=galvDef(k)||''});r.vehicle='';r.gate=''}
@@ -2825,9 +2829,12 @@ function bkAuto(){
   var b=new Blob([JSON.stringify(out)],{type:'application/json'}),z=!!window.CompressionStream;
   return (z?pipeZ(b,new CompressionStream('gzip')):Promise.resolve(b)).then(function(f){return as.upload(f,{type:z?'application/gzip':'application/json'}).then(function(u){
     return db.insertNew('backups',[{id:id,data:{at:out.at,by:curUser(),assetId:u.id,size:u.sizeBytes,gz:z,orders:out.data.orders.length,recs:recs}}]).then(function(ad){
-      if(ad&&ad.length)return bkPrune(id);return as.delete(u.id)},function(e){return as.delete(u.id).catch(function(){}).then(function(){throw e})})})})
+      if(ad&&ad.length)return bkPrune(id);return as.delete(u.id)},function(e){
+      /* the record may have been written although the answer was lost: delete the file only when it is certain that no record uses it */
+      return refetchBk(id).then(function(b){if(b&&b.assetId!==u.id)return as.delete(u.id)}).catch(function(){}).then(function(){throw e})})})})
     .catch(function(e){console.error('auto backup',e)}).then(function(){setTimeout(function(){BK.busy=false},3e5)});
 }
+function refetchBk(id){return db.doc('backups/'+id).get()}
 function bkKeep(ids){var k={},mon={},c=0;ids.slice().sort().forEach(function(d){var m=d.slice(0,7);if(!mon[m])mon[m]=d});
   ids.slice().sort().reverse().slice(0,14).forEach(function(d){k[d]=1});Object.keys(mon).sort().reverse().slice(0,12).forEach(function(m){k[mon[m]]=1});return k}
 function bkPrune(id){
@@ -2999,7 +3006,7 @@ function openOrder(id){
       f.no.value=no;f.no.classList.remove('need');
     }
     if(!f.site.value.trim()&&!f.title.value.trim()){err.textContent='اكتب اسم المشروع.';return}
-    if(D.orders.some(function(x){return normNo(x.no)===normNo(no)&&(!o||x.id!==o.id)})){err.textContent='رقم الأوردر ده موجود قبل كده.';return}
+    if(D.orders.some(function(x){return normNo(pdoClean(x.no))===normNo(pdoClean(no))&&(!o||x.id!==o.id)})){err.textContent='رقم الأوردر ده موجود قبل كده.';return}
     if(o&&isStale('orders',o.id,o.updatedAt||'')){err.textContent=CONFLICT_MSG;return}
     if(!its.length){err.textContent='ضيف رسمة واحدة على الأقل بنوعها أو عنوانها وكميتها.';return}
     if(o){/* a drawing that already has movements can't be dropped or cut below what was delivered: its records would vanish from every total */
@@ -3598,15 +3605,18 @@ function galvPlan(dns,want){var left=want?Object.assign({},want):null,plan=[];
   return plan}
 function galvOutOf(orderId){var m={};galvOpen(orderId).forEach(function(r){var g=galvOut(r);Object.keys(g).forEach(function(k){m[k]=r3((m[k]||0)+g[k])})});return m}
 function localPut(col,o){D[col]=(D[col]||[]).filter(function(x){return x.id!==o.id}).concat([o]);sched()}
-function quickReturn(plan,after){
-  plan=(plan||[]).filter(function(p){return p.lines.length});if(!plan.length)return;
+/* end(total,failed): always called once at the finish, also when nothing was saved */
+function quickReturn(plan,after,end){
+  end=end||function(){};
+  plan=(plan||[]).filter(function(p){return p.lines.length});if(!plan.length){end(0,1);return}
   var shut=plan.filter(function(p){return isLocked(orderOf(p.r.orderId))});
-  if(shut.length===plan.length){lockStop(shut[0].r.orderId);return}
+  if(shut.length===plan.length){lockStop(shut[0].r.orderId);end(0,1);return}
   plan=plan.filter(function(p){return !isLocked(orderOf(p.r.orderId))});
-  var date=today(),by=curUser(),done=[],tot=0,pend=plan.length;
+  var date=today(),by=curUser(),done=[],tot=0,pend=plan.length,failed=0;
   function fin(){if(--pend>0)return;
     if(done.length){galvToast('اتسجّل رجوع '+fq(tot)+' قطعة من الجلفنة'+(shut.length?' (اتساب '+shut.length+' إذن لأوردرات مقفولة)':''),function(){undoReturn(done,after)});if(after)after(tot)}
-    else galvToast('مفيش قطع عند الجلفنة على الإذن ده دلوقتي، الرجوع متسجّل قبل كده.')}
+    else if(!failed)galvToast('مفيش قطع عند الجلفنة على الإذن ده دلوقتي، الرجوع متسجّل قبل كده.');
+    end(tot,failed)}
   /* always work from the latest copy of the DN and cap each line at what is still out on it, so an old button / a double tap can never return more than was sent;
      in shared mode the write is checked against the copy it started from and re-applied on the newest copy if another device changed the DN meanwhile */
   function one(p,tries){
@@ -3618,7 +3628,7 @@ function quickReturn(plan,after){
       if(ok===null)return; /* handed to a retry on the newest copy */
       if(ok){if(usingDb)localPut('galv',nr);
         logAct('ret.add',p.r.orderId,'رجوع من الجلفنة'+(p.r.dn?' (DN '+p.r.dn+')':'')+': '+recLines(p.r.orderId,ls),['التاريخ: '+fd(date),'تسجيل سريع (من غير ورق)']);
-        done.push({id:p.r.id,rid:x.id,r:p.r,lines:ls});tot=r3(tot+sumLines(ls))}
+        done.push({id:p.r.id,rid:x.id,r:p.r,lines:ls});tot=r3(tot+sumLines(ls))}else failed++;
       fin()});
   }
   plan.forEach(function(p){one(p,0)});
@@ -4108,10 +4118,10 @@ function restoreBackup(file,msg){
       if(c!=='orders'&&c!=='log'&&r.orderId&&shut[r.orderId]){nlock++;return false}/* nothing is added to an order that is closed here (the log is history and still comes back) */
       have[key]=1;return true;
     }
-    var jobs=Promise.resolve(),added=0,nf=0,nmiss=0;
+    var jobs=Promise.resolve(),added=0,nf=0,nmiss=0,ngone=0;
     COLS.forEach(function(c){if(c==='docs')return;(j.data[c]||[]).forEach(function(r){if(!take(c,r))return;cnt[c]=(cnt[c]||0)+1;added++;jobs=jobs.then(function(){return persist(c,r)})})});
     (j.data.docs||[]).forEach(function(d){if(!take('docs',d))return;jobs=jobs.then(function(){
-      if(j.auto&&d.assetId&&as)return Promise.resolve(as.get(d.assetId)).then(function(b){if(!b){nmiss++;return}return persist('docs',d).then(function(){added++})});
+      if(j.auto&&d.assetId&&as)return Promise.resolve(as.get(d.assetId)).then(function(b){if(!b){ngone++;return}return persist('docs',d).then(function(){added++})});
       var f=files[d.assetId];if(!f||!as){if(d.assetId)nmiss++;return persist('docs',d).then(function(){added++})}
       var bin=atob(f.data),u=new Uint8Array(bin.length);for(var i=0;i<bin.length;i++)u[i]=bin.charCodeAt(i);
       return as.upload(new Blob([u],{type:f.type||d.type||''}),{type:f.type||d.type||''}).then(function(r){var nd=Object.assign({},d,{assetId:r.id});D.docs.push(nd);nf++;added++;return persist('docs',nd)},
@@ -4119,7 +4129,7 @@ function restoreBackup(file,msg){
     })});
     if(msg)msg.textContent='جاري الاسترجاع...';BULK=!usingDb;
     var sk=(skipped?' اتساب '+skipped+' سجل (رقم أوردر موجود قبل كده تحت سجل تاني، أو سجل من غير رقم).':'')+(nlock?' 🔒 اتساب '+nlock+' سجل تبع أوردرات مقفولة (افتح الأوردر الأول لو محتاجهم).':'');
-    return jobs.then(endBulk,function(e){endBulk();throw e}).then(function(){logAct('backup.restore','','استرجاع من نسخة احتياطية: '+(file.name||'')+' · السجلات اللي رجعت: '+added,Object.keys(cnt).map(function(c){return c+': '+cnt[c]}).concat(nf?['ملفات: '+nf]:[]).concat(nmiss?['ملفات ناقصة: '+nmiss]:[]).concat(skipped?['اتساب: '+skipped]:[]).concat(nlock?['اتساب (أوردرات مقفولة): '+nlock]:[]));if(msg)msg.textContent=(added?'✓ اترجع '+added+' سجل'+(cnt.orders?' ('+cnt.orders+' أوردر)':'')+(nf?' و'+nf+' ملف':'')+'. البيانات اللي كانت موجودة فضلت زي ما هي.':'كل اللي في النسخة موجود أصلًا. مفيش حاجة اتغيرت.')+(nmiss?' ⚠ '+nmiss+' ملف مكانش في النسخة أو تعذر حفظه (السجل اترجع من غيره).':'')+sk;render()});
+    return jobs.then(endBulk,function(e){endBulk();throw e}).then(function(){logAct('backup.restore','','استرجاع من نسخة احتياطية: '+(file.name||'')+' · السجلات اللي رجعت: '+added,Object.keys(cnt).map(function(c){return c+': '+cnt[c]}).concat(nf?['ملفات: '+nf]:[]).concat(nmiss?['ملفات ناقصة: '+nmiss]:[]).concat(skipped?['اتساب: '+skipped]:[]).concat(nlock?['اتساب (أوردرات مقفولة): '+nlock]:[]));if(msg)msg.textContent=(added?'✓ اترجع '+added+' سجل'+(cnt.orders?' ('+cnt.orders+' أوردر)':'')+(nf?' و'+nf+' ملف':'')+'. البيانات اللي كانت موجودة فضلت زي ما هي.':'كل اللي في النسخة موجود أصلًا. مفيش حاجة اتغيرت.')+(nmiss?' ⚠ '+nmiss+' ملف مكانش في النسخة أو تعذر حفظه (السجل اترجع من غيره).':'')+(ngone?' ⚠ '+ngone+' ملف مش موجود في التخزين، فما اترجعش.':'')+sk;render()});
   }).catch(function(){if(msg)msg.textContent='الملف ده مش نسخة احتياطية من السيستم ده.'});
 }
 function openBackup(){
@@ -4605,6 +4615,8 @@ Object.assign(FULL,{"اكتب رقم الـ PDO. مفيش أوردر بيتسج�
 PAT.push([/^ده تعديل \(Revision\) على أوردر (\d+)، مش أوردر جديد\. عدّل أوردر \d+ نفسه\.$/g,function(m,a){return 'This is a revision of order '+a+', not a new order. Edit order '+a+' itself.'}],
   [/⚠ ناقص: ميعاد التسليم والعميل\./g,function(){return '⚠ Missing: delivery date and client.'}],[/⚠ ناقص: ميعاد التسليم\./g,function(){return '⚠ Missing: delivery date.'}],[/⚠ ناقص: العميل\./g,function(){return '⚠ Missing: client.'}]);
 Object.assign(FULL,{"📱 تسجيل الورشة": "📱 Workshop entry", "اتسجّل النهارده": "Recorded today", "لسه مفيش حاجة اتسجّلت النهارده.": "Nothing recorded today yet.", "لو في رقم غلط، كلّم المدير يصلّحه.": "If a number is wrong, ask the manager to fix it.", "اكتب رقم الأوردر أو اسم المشروع": "Type the order number or project", "في أوردرات تانية. اكتب الرقم عشان توصل أسرع.": "There are more orders. Type the number to get there faster.", "الأوردر موجود، بس مفيش قطع ينفع تتسجّل هنا": "The order exists, but it has no pieces to record here", "اتأكد إن الخطوة اللي قبلها اتسجّلت.": "Check that the step before it was recorded.", "جاري الحفظ...": "Saving...", "احفظ": "Save", "رقم إذن الجلفنة (DN)": "Galvanizing DN no.", "اكتب عدد القطع.": "Enter the number of pieces.", "اكتب رقم إذن التسليم.": "Enter the delivery note number.", "اكتب رقم إذن الجلفنة (DN).": "Enter the galvanizing DN number.", "ما اتحفظش. اتأكد من الإنترنت وجرّب تاني.": "Not saved. Check the internet and try again.", "نسخ تلقائية (كل يوم لوحدها)": "Automatic backups (daily)", "السيستم بياخد نسخة لوحده مرة كل يوم، أول ما المدير يفتحه. ملفات الـ PDF مش جواها.": "The system takes a backup by itself once a day, when the manager first opens it. PDF files are not included.", "لسه مفيش نسخ تلقائية.": "No automatic backups yet.", "جاري التجهيز...": "Preparing...", "تعذر فتح النسخة.": "Could not open the backup.", "استرجاع": "Restore", "👥 صلاحيات الموظفين": "👥 Staff access", "الورشة: إنتاج وجلفنة وتسليم بس": "Workshop: production, galvanizing and delivery only", "المخزن بس": "Store only", "مدير: كل حاجة": "Manager: everything", "لسه مفيش حد غيرك معاه صلاحية.": "Nobody but you has access yet.", "إلغاء الصلاحية": "Remove access", "تعذر تحميل القايمة.": "Could not load the list.", "اكتب الاسم.": "Enter the name.", "اكتب إيميل Google صحيح.": "Enter a valid Google email.", "ده حسابك انت، ومعاه كل الصلاحيات.": "This is your own account; it already has full access.", "✓ اتضاف. ابعتله لينك السيستم ويدخل بحسابه.": "✓ Added. Send them the system link to sign in.", "ما اتحفظش. جرّب تاني.": "Not saved. Try again.", "إضافة موظف": "Add a person", "إيميل Google": "Google email", "الاسم": "Name", "الصلاحية": "Access", "إضافة": "Add", "اللي مش في القايمة دي مايقدرش يفتح السيستم. الورشة والمخزن مايقدروش يمسحوا حاجة ولا يعدّلوا الأوردرات.": "Anyone not on this list cannot open the system. Workshop and store users cannot delete anything or change orders.", "ملخص امبارح": "Yesterday", "ابعته واتساب": "Send on WhatsApp", "نسخ": "Copy", "✓ اتنسخ": "✓ Copied", "تعذر النسخ": "Could not copy", "⚠ محدش سجّل أي حركة امبارح.": "⚠ Nobody recorded any movement yesterday."});
+Object.assign(FULL,{"الأوردر ده اتمسح. ما اتسجّلش حاجة.":"This order was deleted. Nothing was recorded.","الأوردر ده بقى موقوف أو مقفول أو خلص. ما اتسجّلش حاجة.":"This order is now on hold, closed or finished. Nothing was recorded.","فيه خانة مكتوب فيها حاجة مش رقم. صلّحها الأول.":"One box does not hold a number. Fix it first."});
+PAT.push([/^اتسجّل رجوع ([\d,.]+) قطعة بس، والباقي ما اتحفظش\. سجّل الباقي تاني\.$/g,function(m,a){return 'Only '+a+' pcs were recorded as returned. Record the rest again.'}],[/⚠ (\d+) ملف مش موجود في التخزين، فما اترجعش\./g,function(m,a){return '⚠ '+a+' file(s) are no longer in storage and were not restored.'}]);
 PAT.push([/^احفظ ([\d,.]+) قطعة$/g,function(m,a){return 'Save '+a+' pcs'}],[/^(.+): المتاح ([\d,.]+) بس\.$/g,function(m,a,b){return a+': only '+b+' available.'}],[/^(إنتاج|راح الجلفنة|رجع من الجلفنة|تسليم) · أوردر (.+) · ([\d,.]+) قطعة$/g,function(m,a,b,c){return ({'إنتاج':'Production','راح الجلفنة':'Sent to galvanizing','رجع من الجلفنة':'Back from galvanizing','تسليم':'Delivery'})[a]+' · order '+b+' · '+c+' pcs'}]);
 PAT.push([/^في ([\d,]+) أوردر$/g,function(m,a){return 'in '+a+(a==='1'?' order':' orders')}]);
 var LET=/[ء-ي]/,AR=/[؀-ۿ]/;
