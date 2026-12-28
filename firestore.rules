@@ -9,6 +9,7 @@ rules_version = '2';
 //   both:    shop and store together
 //   view:    reads the data only (project managers); its sign-in is written in the log
 //   inside shop / store / both, the list "p" narrows it to the chosen permissions
+//   "new" in the list p (any role): adds new orders with their materials and PDF, but never changes or deletes an order
 //   shop, store and both can add files (delivery notes), but not change or delete them
 service cloud.firestore {
   match /databases/{database}/documents {
@@ -25,6 +26,8 @@ service cloud.firestore {
     // "show" only decides which screen opens: every person on the list can read the data.
     function can(k) { return worker() && (('p' in me()) ? (k in me().p) : (role() == 'both' || role() == (k == 'store' ? 'store' : 'shop'))); }
 
+    function adder() { return signed() && role() in ['shop', 'store', 'both', 'view'] && 'p' in me() && 'new' in me().p; }
+
     function chatter() { return signed() && role() in ['shop', 'store', 'both', 'view'] && (!('p' in me()) || 'chat' in me().p); }
 
     match /o_staff/{email} {
@@ -40,7 +43,8 @@ service cloud.firestore {
       allow write: if col.matches('o_.*') && !(col in ['o_staff', 'o_backups', 'o_chat']) && manager();
       allow create: if (col == 'o_prod' && can('prod')) || (col == 'o_galv' && can('galv')) || (col == 'o_deliv' && can('deliv'))
                     || (col == 'o_stock' && can('store'))
-                    || (col in ['o_docs', 'o_blobs'] && worker()) || (col == 'o_blobs' && chatter())
+                    || (col in ['o_orders', 'o_mats'] && adder())
+                    || (col in ['o_docs', 'o_blobs'] && (worker() || adder())) || (col == 'o_blobs' && chatter())
                     || (col == 'o_log' && signed() && role() in ['shop', 'store', 'both', 'view']);
       allow update: if (col == 'o_galv' && can('galv')) || (col in ['o_stock', 'o_mats'] && can('store'));
     }
@@ -57,7 +61,7 @@ service cloud.firestore {
     // parts of large files: o_blobs/{id}/c/{n}
     match /o_blobs/{id}/c/{part} {
       allow read: if staff();
-      allow create: if worker() || chatter();
+      allow create: if worker() || adder() || chatter();
       allow write: if manager();
     }
   }
