@@ -502,6 +502,9 @@ function dName(o){return o?(isBr(o)?'BRACKET':'حديد'):''}
 function dOk(o){return S.dv==='all'||!o||divOf(o)===S.dv}
 function dSuf(o){return isBr(o)?' BRK':''}
 var FIN=[['galv','جلفنة'],['powder','بودر كوتنج'],['epoxy','طلاء إيبوكسي'],['paint','دهان'],['none','بدون تشطيب'],['tbc','لسه ماتحددش']];
+/* first finish of a new drawing: bracket work is powder coated */
+function finNew(d){return d==='bracket'?'powder':'epoxy'}
+var BR_NG='البراكت مالوش جلفنة: إنتاج وتسليم بس.';
 function finOf(it){return it.finish||(it.galv===false?'none':'galv')}
 /* finish not decided / 'none': it may still go to galvanizing, and once it was sent it is followed like a galvanized one */
 var DN_DUP='رقم الـ Delivery Note ده متسجّل قبل كده. غيّره.';
@@ -594,7 +597,7 @@ function dnOut(r){var rt2=0;(r.returns||[]).forEach(function(x){rt2+=sumLines(x.
 function calcOrder(o,M){
   var t={qty:0,prod:0,sent:0,ret:0,pack:0,pass:0,fail:0,deliv:0,ready:0,out:0,toPack:0};
   var rows=(o.items||[]).map(function(it){
-    var a=(M[o.id]&&M[o.id][it.id])||Z(),gv=finOf(it)==='galv'||(a.sent>0&&gvMaybe(it)),px=finOf(it)==='powder';
+    var a=(M[o.id]&&M[o.id][it.id])||Z(),gv=(finOf(it)==='galv'&&!isBr(o))||(a.sent>0&&gvMaybe(it)),px=finOf(it)==='powder';
     var c={it:it,gv:gv,px:px,qty:n(it.qty),prod:a.prod,sent:a.sent,ret:a.ret,pack:a.pack,pass:a.pass,fail:a.fail,deliv:a.deliv};
     c.back=gv?a.ret:a.prod;c.out=gv?Math.max(0,a.sent-a.ret):0;c.toPack=Math.max(0,c.back-a.pack);
     var ms=D.mats.filter(function(m){return m.orderId===o.id&&(!m.itemId||m.itemId===it.id)});c.mat=!ms.length?'none':(ms.some(function(m){return n(m.required)>n(m.received)})?'short':'ok');
@@ -832,7 +835,7 @@ function vDashboard(){
     h('span',{class:'db-hl'},'إجمالي الأوردرات'),h('b',{class:'db-hv num'},fq(all.length)),
     h('span',{class:'db-hs'},h('span',null,h('b',{class:'num'},fq(open.length)),' ',h('span',null,'مفتوح')),h('span',null,h('b',{class:'num'},fq(doneN)),' ',h('span',null,'اتسلّم بالكامل'))));
   var stages=h('div',{class:'db-stages'},DBS.map(function(s){
-    var l=by[s[0]]||[];if(!l.length&&s[0]==='closed')return null;
+    var l=by[s[0]]||[];if(!l.length&&(s[0]==='closed'||(S.dv==='bracket'&&(s[0]==='galv'||s[0]==='fin'))))return null;
     var pcs=s[0]==='done'?dbSum(l,dbDeliv):dbSum(l,dbLeft);
     return h('button',{class:'db-st'+(l.length?'':' zero'),type:'button',disabled:!l.length,style:'--c:var(--s-'+s[3]+')',onclick:function(){dbList(s[2],l)}},
       h('span',{class:'db-sl'},h('span',{'aria-hidden':'true'},s[1]+' '),h('span',null,s[2])),h('b',{class:'db-sv num'},fq(l.length)),
@@ -847,7 +850,7 @@ function vDashboard(){
     ['فيه قطع مرفوضة في الفحص','late',function(x){return x.t.fail>0}],['أولوية','late',function(x){return isPri(x.o)}],['خامات ناقصة','soon',function(x){return matOpen(x)&&x.short.length>0}],['الخامات مش متسجلة','soon',function(x){return matOpen(x)&&x.matAvail==='reg'}],
     ['وقف بعد ما بدأ','soon',att('stall')],['لسه ما بدأش من 7 أيام أو أكتر','soon',att('nomove')],['تسليم من غير إذن مرفوع','soon',function(x){return notesMissing(x.o.id)>0},1],['من غير ميعاد تسليم','soon',function(x){return !x.o.due}],['من غير رقم PDO','soon',function(x){return !dbHasPdo(x.o)}]];
   var aBox=h('section',{class:'panelbox'},h('h2',{class:'sec'},'محتاج نظرة سريعة'),h('div',{class:'db-al'},alerts.map(function(a){
-    var l=(a[3]?all:open).filter(a[2]);
+    var l=(a[3]?all:open).filter(a[2]);if(S.dv==='bracket'&&!l.length&&a[0].indexOf('الجلفنة')>=0)return null;
     return h('button',{class:'db-a '+(l.length?a[1]:'zero'),type:'button',disabled:!l.length,onclick:function(){dbList(a[0],l)}},h('span',null,a[0]),h('b',{class:'num'},l.length?fq(l.length):'✓'));
   })));
 
@@ -855,7 +858,7 @@ function vDashboard(){
   var pBox=h('section',{class:'panelbox'},h('h2',{class:'sec'},'القطع'),
     h('div',{class:'db-tot'},h('b',{class:'num'},fq(Q)),' ',h('span',null,'قطعة مطلوبة في كل الأوردرات')),
     dbMeter('اتنتج',pr,Q,'var(--s-prod)'),
-    dbMeter('عند الجلفنة دلوقتي',dbSum(open,function(x){return x.t.out}),Q,'var(--s-galv)',inOrders(function(x){return x.t.out>0})),
+    S.dv==='bracket'?null:dbMeter('عند الجلفنة دلوقتي',dbSum(open,function(x){return x.t.out}),Q,'var(--s-galv)',inOrders(function(x){return x.t.out>0})),
     dbMeter('جاهز للتسليم',dbSum(open,function(x){return x.t.ready}),Q,'var(--s-ready)',inOrders(function(x){return x.t.ready>0})),
     dbMeter('اتسلّم',dl2,Q,'var(--s-done)'),
     h('div',{class:'db-tot'},h('span',null,'المتبقي في الأوردرات المفتوحة'),' ',h('b',{class:'num'},fq(dbSum(open,dbLeft)))));
@@ -867,7 +870,7 @@ function vDashboard(){
   var week=[['اتنتج','var(--s-prod)',mv('prod',function(r){return r.type!=='pack'&&inWk(r.date)?sumLines(r.lines):0})],
     ['راح الجلفنة','var(--s-galv)',mv('galv',function(r){return inWk(r.date)?sumLines(r.lines):0})],
     ['رجع من الجلفنة','var(--s-back)',mv('galv',function(r){return (r.returns||[]).reduce(function(s,y){return s+(inWk(y.date)?sumLines(y.lines):0)},0)})],
-    ['اتسلّم','var(--s-ready)',mv('deliv',function(r){return inWk(r.date)?sumLines(r.lines):0})]];
+    ['اتسلّم','var(--s-ready)',mv('deliv',function(r){return inWk(r.date)?sumLines(r.lines):0})]].filter(function(w,i){return S.dv==='bracket'?i===0||i===3:true});
   var wBox=h('section',{class:'panelbox'},h('h2',{class:'sec'},'حركة آخر 7 أيام'),h('div',{class:'db-wk'},week.map(function(w){return h('div',{class:'db-w',style:'--c:'+w[1]},h('span',null,w[0]),h('b',{class:'num'},fq(w[2])),h('small',null,'قطعة'))})),
     h('h2',{class:'sec'},'المخزن'),h('div',{class:'db-wk two'},['steel','bracket'].filter(function(d){return S.dv==='all'||S.dv===d}).map(function(d){
       var a=shelfRows(d),buy=a.filter(function(r){return buyQty(r)>0}).length;
@@ -2846,7 +2849,7 @@ function vEntry(){
           r.del=true;drawD()}},'✕ مسح'))));
     });
     dbox.appendChild(h('div',{class:'tablebox'},h('table',{style:'min-width:640px'},h('thead',null,h('tr',null,['الرسمة','الكمية المطلوبة','التشطيب','عليها','إجراءات'].map(function(t){return h('th',{class:thCls(t==='إجراءات'?'':t)},t)}))),tb)));
-    dbox.appendChild(h('div',{class:'bar'},h('button',{class:'btn',type:'button',onclick:function(){drows.push({id:'',it:null,name:'',qty:1,finish:'galv',del:false});drawD()}},'+ رسمة'),
+    dbox.appendChild(h('div',{class:'bar'},h('button',{class:'btn',type:'button',onclick:function(){drows.push({id:'',it:null,name:'',qty:1,finish:isBr(o)?'powder':'galv',del:false});drawD()}},'+ رسمة'),
       h('button',{class:'btn primary',type:'button',onclick:function(){
         var keep=drows.filter(function(r){return !r.del});
         if(keep.some(function(r){return !r.name.trim()||!(n(r.qty)>0)})){notice('كل رسمة لازم يكون ليها اسم وكمية أكبر من صفر.');return}
@@ -2883,13 +2886,13 @@ function dnFile(r){return 'METAPLEX_DeliveryNote_'+String(r.dn||'draft').replace
 function openGalvSend(oid){
   if(!oid){
     var box=h('div',{class:'sw-list'}),qi=inp('gs-q','search','',{placeholder:'اكتب رقم الأوردر أو اسم المشروع',inputmode:'search','aria-label':'بحث'});qi.className='in sw-q';
-    var list=function(){box.textContent='';var q=pdoClean(qi.value).toLowerCase(),L=V.list.filter(function(x){var o=x.o;return !x.closed&&o.status!=='hold'&&(S.dv==='all'||divOf(o)===S.dv)&&(!q||(o.no+' '+pj(o)+' '+(o.title||'')+' '+clientOf(o)).toLowerCase().indexOf(q)>=0)});
+    var list=function(){box.textContent='';var q=pdoClean(qi.value).toLowerCase(),L=V.list.filter(function(x){var o=x.o;return !x.closed&&o.status!=='hold'&&!isBr(o)&&(!q||(o.no+' '+pj(o)+' '+(o.title||'')+' '+clientOf(o)).toLowerCase().indexOf(q)>=0)});
       L.slice(0,30).forEach(function(x){var o=x.o,out=x.t.out;box.appendChild(h('button',{class:'sw-o',type:'button',onclick:function(){openGalvSend(o.id)}},h('span',{class:'sw-on'},h('b',{'data-noi18n':''},o.no),h('small',{'data-noi18n':''},[clientOf(o),pj(o)].filter(Boolean).join(' · '))),h('span',{class:'sw-oq'},out?flag('عند الجلفنة '+fq(out),'soon'):null,h('small',null,x.rows.length+' رسمة'))))});
       if(!L.length)box.appendChild(h('div',{class:'empty'},h('b',null,'مفيش أوردرات هنا')));if(L.length>30)box.appendChild(h('div',{class:'small-t'},'في أوردرات تانية. اكتب الرقم عشان توصل أسرع.'))};
     qi.addEventListener('input',list);list();
     openModal('🔥 إرسال للجلفنة: اختار الأوردر',h('div',null,qi,box,h('div',{class:'actions'},h('button',{class:'btn',type:'button',onclick:closeModal},'إغلاق'))),true);setTimeout(function(){qi.focus()},30);return;
   }
-  var o=orderOf(oid);if(!o||lockStop(o))return;
+  var o=orderOf(oid);if(!o||lockStop(o))return;if(isBr(o)){alertBox(BR_NG);return}
   var x=calcOrder(o,agg()),vals={},extra=[],warned='',busy=false,err=h('div',{class:'msg',role:'alert'}),xb=h('div'),btn=h('button',{class:'btn primary',type:'button',onclick:save},'احفظ واعمل Delivery Note'),tot=h('b',{class:'num'},'0');
   var F={};[['dn','رقم Delivery Note',nextDn()],['date','التاريخ',today(),'date'],['vehicle','رقم العربية',''],['gate','Gate Pass',''],['galvanizer','مصنع الجلفنة',galvDef('galvanizer')],['gAddr','عنوان المصنع',galvDef('gAddr')],['gTel','تليفون المصنع',galvDef('gTel')],['delivTo','مكان التسليم (Delivery)',galvDef('delivTo')]].forEach(function(f){F[f[0]]={l:f[1],e:inp('gs-'+f[0],f[3]||'text',f[2])};F[f[0]].e.addEventListener('input',reset)});
   function reset(){warned='';btn.textContent='احفظ واعمل Delivery Note';err.textContent='';var t=0;Object.keys(vals).forEach(function(k){t+=Math.max(0,n(vals[k]))});extra.forEach(function(e){t+=Math.max(0,n(e.qty))});tot.textContent=fq(r3(t))}
@@ -3026,7 +3029,8 @@ function swMax(act,c,out){
   if(act==='ret')return r3(Math.max(0,n(out[c.it.id])));
   return r3(Math.max(0,Math.min(c.ready,c.remain)));
 }
-function swRows(act,x){var out=act==='ret'?galvOutOf(x.o.id):{};return x.rows.map(function(c){return {c:c,max:swMax(act,c,out)}}).filter(function(z){return z.max>0})}
+/* BRACKET is production and delivery only: it never goes to galvanizing */
+function swRows(act,x){if(act==='galv'&&isBr(x.o))return [];var out=act==='ret'?galvOutOf(x.o.id):{};return x.rows.map(function(c){return {c:c,max:swMax(act,c,out)}}).filter(function(z){return z.max>0})}
 function swReset(act){SW.act=act||'';SW.q='';SW.oid='';SW.vals={};SW.no='';SW.err='';SW.file=null}
 function swPick(id){SW.oid=id;SW.vals={};SW.file=null;SW.err='';SW.no=SW.act==='galv'?nextDn():'';render();window.scrollTo(0,0)}
 function swSave(){
@@ -3074,7 +3078,7 @@ function dvIn(o){var d=dvPick();return d==='all'||divOf(o)===d}
 function dvBar(fn){
   var cur=dvPick(),c={all:0,steel:0,bracket:0};V.list.forEach(function(x){if(!x.closed){c.all++;c[divOf(x.o)]++}});
   return h('div',{class:'dv-w'},h('div',{class:'dv',role:'group','aria-label':'القسم'},[['all','الكل'],['steel','حديد'],['bracket','براكت']].map(function(t){return h('button',{class:'dv-b '+t[0],type:'button','aria-pressed':String(cur===t[0]),onclick:function(){DVP=t[0];lsPut('mx-dv',t[0]);fn()}},h('b',null,t[1]),h('small',null,h('span',{class:'num'},fq(c[t[0]])),' ',h('span',null,'مفتوح')))})),
-    cur==='bracket'?h('div',{class:'small-t dv-h'},h('span',null,'مسؤول القسم'),': ',h('b',{'data-noi18n':''},OWNERS.bracket.join(' · '))):null);
+    cur==='bracket'?h('div',{class:'small-t dv-h'},h('span',null,'مسؤول القسم'),': ',h('b',{'data-noi18n':''},OWNERS.bracket.join(' · ')),h('div',null,h('span',null,'التشطيب'),': ',h('b',null,'بودر كوتنج'))):null);
 }
 function vShop(){
   if(SW.act&&!swMay(SW.act))swReset('');
@@ -3083,7 +3087,7 @@ function vShop(){
   if(SW.warn&&!SW.act)out.push(h('div',{class:'sw-warn',role:'alert'},SW.warn));
   if(!SW.act){
     var nm0=D.deliv.filter(noNote).length;
-    out.push(dvBar(render),h('div',{class:'sw-acts'},SHA.filter(function(a){return swMay(a[0])}).map(function(a){return h('button',{class:'sw-act',type:'button',style:'--c:var(--s-'+a[3]+')',onclick:function(){swReset(a[0]);SW.ok='';SW.warn='';render()}},h('span',{class:'sw-ic','aria-hidden':'true'},a[1]),h('b',null,a[2]))})),
+    out.push(dvBar(render),h('div',{class:'sw-acts'},SHA.filter(function(a){return swMay(a[0])&&!(dvPick()==='bracket'&&(a[0]==='galv'||a[0]==='ret'))}).map(function(a){return h('button',{class:'sw-act',type:'button',style:'--c:var(--s-'+a[3]+')',onclick:function(){swReset(a[0]);SW.ok='';SW.warn='';render()}},h('span',{class:'sw-ic','aria-hidden':'true'},a[1]),h('b',null,a[2]))})),
       h('button',{class:'sw-note',type:'button',onclick:function(){NT.f=nm0?'miss':'all';NT.q='';openNotes(null,'deliv')}},h('b',null,'📄 أذونات التسليم'),h('span',{class:'small-t'},nm0?'محتاج إذن: '+nm0:'رفع وتنزيل')));
     var L=[];function put(r,d,ls,nm){var o=orderOf(r.orderId);if(d===td&&o)L.push([r.createdAt||'',nm,o,sumLines(ls)])}
     D.prod.forEach(function(r){if(r.type!=='pack')put(r,r.date,r.lines,'إنتاج')});D.galv.forEach(function(r){put(r,r.date,r.lines,'راح الجلفنة');(r.returns||[]).forEach(function(y){put(r,y.date,y.lines,'رجع من الجلفنة')})});D.deliv.forEach(function(r){put(r,r.date,r.lines,'تسليم')});
@@ -3095,18 +3099,18 @@ function vShop(){
   var A=SHA.filter(function(a){return a[0]===SW.act})[0];
   function back(){if(SW.oid){SW.oid='';SW.vals={};SW.err=''}else swReset('');render()}
   out.push(h('div',{class:'sw-hd',style:'--c:var(--s-'+A[3]+')'},h('button',{class:'btn',type:'button',disabled:SW.busy,onclick:back},'← رجوع'),h('b',null,h('span',{'aria-hidden':'true'},A[1]+' '),h('span',null,A[2]))));
-  var x=SW.oid&&V.by[SW.oid];
+  var x=SW.oid&&V.by[SW.oid],noDv=SW.act==='galv'||SW.act==='ret';/* steel only, so no division buttons there */
   if(!x){
     var qi=h('input',{class:'in sw-q',id:'sw-q',type:'search',inputmode:'search',autocomplete:'off',placeholder:'اكتب رقم الأوردر أو اسم المشروع','aria-label':'بحث',value:SW.q,oninput:function(e){SW.q=e.target.value;list()}}),box=h('div',{class:'sw-list'});
     var live=V.list.filter(function(y){return !y.closed}).map(function(y){return {x:y,rows:y.o.status==='hold'?[]:swRows(SW.act,y)}});
     var list=function(){
       box.textContent='';var q=pdoClean(SW.q).toLowerCase();
-      var m=live.filter(function(z){var o=z.x.o;return !q?dvIn(o):(o.no+' '+pj(o)+' '+(o.title||'')+' '+clientOf(o)).toLowerCase().indexOf(q)>=0}),ok=m.filter(function(z){return z.rows.length});
+      var m=live.filter(function(z){var o=z.x.o;return !q?noDv||dvIn(o):(o.no+' '+pj(o)+' '+(o.title||'')+' '+clientOf(o)).toLowerCase().indexOf(q)>=0}),ok=m.filter(function(z){return z.rows.length});
       ok.slice(0,25).forEach(function(z){var o=z.x.o;box.appendChild(h('button',{class:'sw-o',type:'button',onclick:function(){swPick(o.id)}},h('span',{class:'sw-on'},h('span',null,h('b',{'data-noi18n':''},o.no),' ',dTag(o)),h('small',{'data-noi18n':''},[clientOf(o),pj(o)].filter(Boolean).join(' · '))),h('span',{class:'sw-oq'},h('b',{class:'num'},fq(z.rows.reduce(function(s,r){return s+r.max},0))),h('small',null,'قطعة'))))});
       if(ok.length>25)box.appendChild(h('div',{class:'small-t'},'في أوردرات تانية. اكتب الرقم عشان توصل أسرع.'));
-      if(!ok.length)box.appendChild(h('div',{class:'empty'},h('b',null,m.length&&q?'الأوردر موجود، بس مفيش قطع ينفع تتسجّل هنا':'مفيش أوردرات هنا'),m.length&&q&&SW.act!=='prod'?'اتأكد إن الخطوة اللي قبلها اتسجّلت.':''));
+      if(!ok.length)box.appendChild(h('div',{class:'empty'},h('b',null,m.length&&q?'الأوردر موجود، بس مفيش قطع ينفع تتسجّل هنا':'مفيش أوردرات هنا'),m.length&&q&&noDv&&m.every(function(z){return isBr(z.x.o)})?BR_NG:m.length&&q&&SW.act!=='prod'?'اتأكد إن الخطوة اللي قبلها اتسجّلت.':''));
     };
-    list();out.push(dvBar(function(){SW.q='';render()}),qi,box);return out;
+    list();out.push(noDv?null:dvBar(function(){SW.q='';render()}),qi,box);return out;
   }
   var rows=swRows(SW.act,x),btn,sum=function(){var t=0;rows.forEach(function(z){t+=Math.max(0,n(SW.vals[z.c.it.id]))});btn.textContent=SW.busy?'جاري الحفظ...':(t>0?'احفظ '+fq(r3(t))+' قطعة':'احفظ')};
   btn=h('button',{class:'btn primary sw-save',type:'button',disabled:SW.busy,onclick:swSave});
@@ -3209,13 +3213,13 @@ function orderCard(x){
   var o=x.o,w=showWhen(x),warn=[];
   if(!x.closed&&x.short.length)warn.push('⚠ خامات ناقصة ('+x.short.length+')');if(!x.closed&&x.oldest>=7)warn.push('⚠ في الجلفنة من '+dys(x.oldest));
   return {kind:'PDO',big:o.no,sub:[clientOf(o),pj(o)].filter(function(t,i,a){return t&&a.indexOf(t)===i}).join(' · '),pill:[ST[x.st],CC[x.st]||CC.mute],when:{l:'التسليم',big:w.big,t:w.t,c:CC[w.k]},steps:showSteps(x),
-    nums:[['المطلوب',x.t.qty,CC.ink],['اتنتج',dbProd(x),CC.prod],['عند الجلفنة',x.t.out,CC.galv],['جاهز للتسليم',x.t.ready,CC.ready],['اتسلّم',dbDeliv(x),CC.done],['المتبقي',dbLeft(x),CC.accent]],
+    nums:[['المطلوب',x.t.qty,CC.ink],['اتنتج',dbProd(x),CC.prod],['عند الجلفنة',x.t.out,CC.galv],['جاهز للتسليم',x.t.ready,CC.ready],['اتسلّم',dbDeliv(x),CC.done],['المتبقي',dbLeft(x),CC.accent]].filter(function(w,i){return i!==2||!isBr(o)||x.t.out>0}),
     rows:x.rows.map(function(c){return [c.it.name,Math.min(c.deliv,c.qty),c.qty]}),warn:warn};
 }
 function mornCard(){
   var y=addDays(today(),-1),R=dailyData(y,1),T=R.tot,op=V.list.filter(function(x){return !x.closed&&dOk(x.o)});function nos(l){return l.map(function(x){return x.o.no})}
-  return {head:'ملخص امبارح',sub:fd(y),nums:[['اتنتج',T.pProd,CC.prod],['راح الجلفنة',T.pGalv,CC.galv],['رجع من الجلفنة',R.pRet,CC.back],['اتسلّم',T.pDeliv,CC.ready]],
-    lists:[['📋','أوردرات مفتوحة',op.length,CC.ink,[]],['⏰','متأخر',0,CC.late,nos(op.filter(function(x){return x.late}))],['🔥','في الجلفنة من 7 أيام أو أكتر',0,CC.galv,nos(op.filter(function(x){return x.oldest>=7}))],['📦','جاهز للتسليم',0,CC.ready,nos(op.filter(function(x){return x.t.ready>0}))]].map(function(l){if(l[4].length)l[2]=l[4].length;return l})};
+  return {head:'ملخص امبارح',sub:fd(y),nums:[['اتنتج',T.pProd,CC.prod],['راح الجلفنة',T.pGalv,CC.galv],['رجع من الجلفنة',R.pRet,CC.back],['اتسلّم',T.pDeliv,CC.ready]].filter(function(w,i){return S.dv==='bracket'?i===0||i===3:true}),
+    lists:[['📋','أوردرات مفتوحة',op.length,CC.ink,[]],['⏰','متأخر',0,CC.late,nos(op.filter(function(x){return x.late}))],['🔥','في الجلفنة من 7 أيام أو أكتر',0,CC.galv,nos(op.filter(function(x){return x.oldest>=7}))],['📦','جاهز للتسليم',0,CC.ready,nos(op.filter(function(x){return x.t.ready>0}))]].filter(function(l,i){return !(S.dv==='bracket'&&i===2)}).map(function(l){if(l[4].length)l[2]=l[4].length;return l})};
 }
 function drawCard(m,lang){
   var W=1080,P=44,rtl=lang!=='en',cv=document.createElement('canvas'),c,y=0,T=function(t){return rtl?String(t):EN(t)};
@@ -3467,16 +3471,16 @@ function vChat(){
 function mornText(lang){
   var y=addDays(today(),-1),R=dailyData(y,1),T=R.tot,open=V.list.filter(function(x){return !x.closed&&dOk(x.o)});
   function nos(l){return l.length?l.length+' ('+l.slice(0,12).map(function(x){return x.o.no}).join((lang||uiLang())==='en'?', ':'، ')+(l.length>12?' ...':'')+')':'0'}
-  var en=(lang||uiLang())==='en';function l(ic,t,v){return ic+' '+(en?EN(t):t)+': '+v}
-  return ['METAPLEX STEEL — '+fd(today()),'',(en?EN('ملخص امبارح'):'ملخص امبارح')+' '+fd(y)+':',l('🏭','اتنتج',fq(T.pProd)),l('🔥','راح الجلفنة',fq(T.pGalv)),l('↩','رجع من الجلفنة',fq(R.pRet)),l('🚚','اتسلّم',fq(T.pDeliv)),'',
-    l('📋','أوردرات مفتوحة',open.length),l('⏰','متأخر',nos(open.filter(function(x){return x.late}))),l('🔥','في الجلفنة من 7 أيام أو أكتر',nos(open.filter(function(x){return x.oldest>=7}))),l('📦','جاهز للتسليم',nos(open.filter(function(x){return x.t.ready>0})))].join('\n');
+  var br=S.dv==='bracket',en=(lang||uiLang())==='en';function l(ic,t,v){return ic+' '+(en?EN(t):t)+': '+v}
+  return ['METAPLEX STEEL — '+fd(today()),'',(en?EN('ملخص امبارح'):'ملخص امبارح')+' '+fd(y)+':',l('🏭','اتنتج',fq(T.pProd)),br?null:l('🔥','راح الجلفنة',fq(T.pGalv)),br?null:l('↩','رجع من الجلفنة',fq(R.pRet)),l('🚚','اتسلّم',fq(T.pDeliv)),'',
+    l('📋','أوردرات مفتوحة',open.length),l('⏰','متأخر',nos(open.filter(function(x){return x.late}))),br?null:l('🔥','في الجلفنة من 7 أيام أو أكتر',nos(open.filter(function(x){return x.oldest>=7}))),l('📦','جاهز للتسليم',nos(open.filter(function(x){return x.t.ready>0})))].filter(function(t){return t!==null}).join('\n');
 }
 function mornBox(){
   var y=addDays(today(),-1),R=dailyData(y,1),T=R.tot,st=h('span',{class:'small-t',role:'status'});
   return h('section',{class:'panelbox db-morn'},h('div',{class:'bar'},h('h2',{class:'sec'},'ملخص امبارح'),h('span',{class:'small-t num'},fd(y)),h('span',{class:'sp'}),st,
     h('button',{class:'btn small',type:'button',onclick:function(){(navigator.clipboard?navigator.clipboard.writeText(mornText()):Promise.reject()).then(function(){st.textContent='✓ اتنسخ'},function(){st.textContent='تعذر النسخ'})}},'نسخ'),
     waBtn(function(){openCard(mornCard,mornText,'METAPLEX_'+y)},' small')),
-    h('div',{class:'db-wk four'},[['اتنتج','prod',T.pProd],['راح الجلفنة','galv',T.pGalv],['رجع من الجلفنة','back',R.pRet],['اتسلّم','ready',T.pDeliv]].map(function(w){return h('div',{class:'db-w',style:'--c:var(--s-'+w[1]+')'},h('span',null,w[0]),h('b',{class:'num'},fq(w[2])),h('small',null,'قطعة'))})),
+    h('div',{class:'db-wk four'},[['اتنتج','prod',T.pProd],['راح الجلفنة','galv',T.pGalv],['رجع من الجلفنة','back',R.pRet],['اتسلّم','ready',T.pDeliv]].filter(function(w){return !(S.dv==='bracket'&&(w[1]==='galv'||w[1]==='back'))}).map(function(w){return h('div',{class:'db-w',style:'--c:var(--s-'+w[1]+')'},h('span',null,w[0]),h('b',{class:'num'},fq(w[2])),h('small',null,'قطعة'))})),
     T.pProd+T.pGalv+R.pRet+T.pDeliv>0?null:h('div',{class:'small-t'},'⚠ محدش سجّل أي حركة امبارح.'));
 }
 /* ===== end MORNING SUMMARY ===== */
@@ -3531,7 +3535,7 @@ function vShow(){
     h('section',{class:'vo-when '+w.k},h('span',null,'التسليم'),h('b',{class:'num'},w.big),h('span',{class:'vo-t'},w.t),w.est?h('span',{class:'small-t'},'المتوقع حسب السيستم: '+fd(w.est)+(x.noDate?' (مش مضمون لحد وصول الخامات)':'')):null),
     h('section',{class:'panelbox vo-w'},h('h2',{class:'sec'},'وصل لفين'),h('ol',{class:'vo-s'},steps.map(function(s){return h('li',{class:s[2]},h('span',{class:'vo-i','aria-hidden':'true'},s[2]==='done'?'✓':s[0]),h('b',null,s[1]),h('span',{class:'num'},s[3]),h('span',{class:'vo-l'},s[2]==='done'?'خلص':(s[2]==='now'?'شغال':'لسه')))})),
       warn.length?h('div',{class:'vo-warn'},warn.map(function(t){return h('div',null,'⚠ '+t)})):null),
-    h('section',{class:'panelbox vo-w'},h('h2',{class:'sec'},'القطع'),h('div',{class:'vo-n'},[['المطلوب',x.t.qty],['اتنتج',dbProd(x)],['عند الجلفنة',x.t.out],['جاهز للتسليم',x.t.ready],['اتسلّم',dbDeliv(x)],['المتبقي',dbLeft(x)]].map(function(c){return h('div',null,h('span',{class:'small-t'},c[0]),h('b',{class:'num'},fq(c[1])))})),
+    h('section',{class:'panelbox vo-w'},h('h2',{class:'sec'},'القطع'),h('div',{class:'vo-n'},[['المطلوب',x.t.qty],['اتنتج',dbProd(x)],['عند الجلفنة',x.t.out],['جاهز للتسليم',x.t.ready],['اتسلّم',dbDeliv(x)],['المتبقي',dbLeft(x)]].filter(function(w,i){return i!==2||!isBr(o)||x.t.out>0}).map(function(c){return h('div',null,h('span',{class:'small-t'},c[0]),h('b',{class:'num'},fq(c[1])))})),
       h('div',{class:'vo-r'},x.rows.map(function(c){var d=Math.min(c.deliv,c.qty),p=dbPct(d,c.qty);return h('div',null,h('span',{'data-noi18n':''},c.it.name),h('div',{class:'prog'},h('i',{style:'width:'+p+'%'})),h('span',{class:'num'},fq(d)+' / '+fq(c.qty)))}))),
     h('section',{class:'panelbox'},h('h2',{class:'sec'},'التسليمات'),dl2.map(function(r){var ds=noteDocs(r);return h('div',{class:'vo-d'},h('span',{class:'num'},fd(r.date)),h('b',{class:'num'},fq(sumLines(r.lines))+' قطعة'),h('span',{class:'small-t','data-noi18n':''},r.no||''),ds.length?h('button',{class:'btn small',type:'button',onclick:function(){viewDoc(ds[0])}},'📄 الإذن'):null)}),
       pl.slice(0,12).map(function(p){return h('div',{class:'vo-d'},h('span',{class:'num'},fd(p[0])),h('b',{class:'num'},fq(p[2])+' قطعة'),h('span',{class:'small-t','data-noi18n':''},p[1]),flag(p[3]==='late'?'متأخرة':'جاية',p[3]==='late'?'late':'soon'))}),
@@ -3615,7 +3619,7 @@ function itemFromRow(i){return {id:i.id,type:i.type.trim(),code:i.code.trim(),na
 function openOrder(id,preNo){
   var o=id?orderOf(id):null,twOk=false;
   if(o&&lockStop(o))return;
-  var items=o?(o.items||[]).map(function(it){return {id:it.id,type:it.type||'',code:it.code!=null?it.code:(it.type?'':it.name),qty:it.qty,finish:finOf(it)}}):[{id:'i'+newId(),type:'',code:'',qty:'',finish:'epoxy'}];
+  var items=o?(o.items||[]).map(function(it){return {id:it.id,type:it.type||'',code:it.code!=null?it.code:(it.type?'':it.name),qty:it.qty,finish:finOf(it)}}):[{id:'i'+newId(),type:'',code:'',qty:'',finish:finNew(S.impdv||S.dv)}];
   var oldMats=o?D.mats.filter(function(m){return m.orderId===o.id}):[];
   var mats=oldMats.map(function(m){return {id:m.id,code:m.code||'',name:m.name||'',qty:m.required,unit:m.unit||''}});
   if(!o)mats=[{code:'',name:'',qty:'',unit:'PCS'}];
@@ -3654,7 +3658,7 @@ function openOrder(id,preNo){
   function fillOwners(keep){var dv=f.division.value,L=OWNERS[dv]||[],v=keep!=null?keep:f.owner.value;f.owner.innerHTML='';
     [['','— اختار المسؤول —']].concat(L.map(function(n){return[n,n]})).concat(v&&L.indexOf(v)<0?[[v,v]]:[]).forEach(function(x){f.owner.appendChild(h('option',{value:x[0]},x[1]))});
     f.owner.value=L.indexOf(v)>=0||(v&&keep!=null)?v:'';}
-  fillOwners(o?o.owner||'':'');f.division.addEventListener('change',function(){fillOwners('')});
+  fillOwners(o?o.owner||'':'');f.division.addEventListener('change',function(){fillOwners('');if(!o){items.forEach(function(i){if(!i.type&&!i.code&&!n(i.qty))i.finish=finNew(f.division.value)});drawItems()}});
   var dr=o?dueReason(o.due,f.due):null;
   function upd(){
     var tmp=Object.assign({},o||{id:'__new'},{division:f.division.value,startDate:f.start.value,prodEnd:f.pe.value,galvDays:f.gd.value,finDays:f.fdd.value,
@@ -3676,7 +3680,7 @@ function openOrder(id,preNo){
     h('h3',null,'الخامات (من ورقة الغلاف)'),matsBox,
     h('button',{class:'btn small',type:'button',onclick:function(){mats.push({code:'',name:'',qty:'',unit:'PCS'});drawMats()}},'+ خامة'),
     h('h3',null,'الرسومات (كل رسمة بكميتها)'),itemsBox,
-    h('button',{class:'btn small',type:'button',onclick:function(){items.push({id:'i'+newId(),type:'',code:'',qty:'',finish:'epoxy'});drawItems()}},'+ رسمة'),
+    h('button',{class:'btn small',type:'button',onclick:function(){items.push({id:'i'+newId(),type:'',code:'',qty:'',finish:finNew(f.division.value)});drawItems()}},'+ رسمة'),
     h('h3',null,'التخطيط وموعد التسليم'),
     h('div',{class:'grid'},h('div',{class:'small-t',style:'grid-column:1/-1'},'بدء ونهاية الإنتاج بتتحدد مع مسؤول الإنتاج. الجلفنة بتبدأ بعد نهاية الإنتاج. لو في خامة ناقصة، البدء والنهاية بيتأجلوا لحد وصولها.'),fld('بدء الإنتاج (من مسؤول الإنتاج)',f.start),fld('نهاية الإنتاج (من مسؤول الإنتاج)',f.pe),fld('مدة الجلفنة / البودر بعد الإنتاج (أيام، تلقائي 3 لو فاضية)',f.gd),fld('مدة التنظيف والفحص (أيام، تلقائي: حديد 2 / BRACKET 0)',f.fdd),sug),
     err,
@@ -3799,7 +3803,7 @@ function openDetail(id){
     logSection(id),
     h('div',{class:'actions'},
       h('button',{class:'btn small',type:'button',onclick:function(){openRec('prod',null,{orderId:id})}},'+ إنتاج'),
-      h('button',{class:'btn small',type:'button',onclick:function(){openRec('galv',null,{orderId:id})}},'+ جلفنة'),
+      isBr(o)?null:h('button',{class:'btn small',type:'button',onclick:function(){openRec('galv',null,{orderId:id})}},'+ جلفنة'),
       h('button',{class:'btn small',type:'button',onclick:function(){openRec('pack',null,{orderId:id})}},'+ تغليف'),
       h('button',{class:'btn small',type:'button',onclick:function(){openRec('qc',null,{orderId:id})}},'+ فحص'),
       h('button',{class:'btn small',type:'button',onclick:function(){openRec('deliv',null,{orderId:id})}},'+ تسليم'),
@@ -3997,17 +4001,17 @@ function addMats(orderId,mats){
   return add.reduce(function(pr,m,i){return pr.then(function(){return persist('mats',{id:newId(),orderId:orderId,itemId:'',code:m.code,name:m.name,unit:m.unit,required:m.required,received:0,used:0,expected:'',reqDate:'',notes:'',createdAt:new Date(t+i).toISOString()})})},Promise.resolve()).then(function(){return add.length});
 }
 /* every QTY row becomes an item, duplicates included; only rows the order already has (same name and qty, e.g. the same PDF imported again) are skipped */
-function pdfItems(list,have){
+function pdfItems(list,have,div){
   var used={};(have||[]).forEach(function(it){var k=(it.name||'').toLowerCase()+'|'+n(it.qty);used[k]=(used[k]||0)+1});
   var out=[],k=(have||[]).length;
   list.forEach(function(d){k++;var code=d.code||'',type=d.type||(code?'':('D-'+String(k).padStart(2,'0'))),nm=[type,code].filter(Boolean).join(' · '),key=nm.toLowerCase()+'|'+n(d.qty);
     if(used[key]){used[key]--;return}
-    out.push({id:'i'+newId(),type:type,code:code,name:nm,qty:d.qty,finish:'tbc'})});
+    out.push({id:'i'+newId(),type:type,code:code,name:nm,qty:d.qty,finish:div==='bracket'?'powder':'tbc'})});
   return out;
 }
 function addPdfItems(orderId,list){
   var o=D.orders.filter(function(x){return x.id===orderId})[0];if(!o||!list.length||o.status==='closed')return Promise.resolve(0);
-  var add=pdfItems(list,o.items||[]);if(!add.length)return Promise.resolve(0);
+  var add=pdfItems(list,o.items||[],divOf(o));if(!add.length)return Promise.resolve(0);
   var ob=Object.assign({},o);ob.items=(o.items||[]).concat(add);if(typeof logAct==='function')logAct('order.edit',ob,'اتضاف '+add.length+' رسمة من ملف PDF',add.map(function(i){return i.name+' × '+i.qty}));return persist('orders',ob).then(function(){return add.length});
 }
 /* the job card's header line "DENPLEX 2222 | EXCEED" names the client after the "|"; the lines after it are the project ("3BR MIRROR BIG ROOF") */
@@ -4067,9 +4071,9 @@ function newOrderFromPdf(f,force){
     var ex=orderByNo(r.no),isNew=true;
     function exists(o){pdfDup.push({f:f,no:r.no,ex:o});var de=new Error('exists');de.ex=o;throw de}
     if(ex)exists(ex);
-    var id=idForNo(r.no),cand={id:id,no:r.no,title:r.title||'',site:r.proj||projOf(r.title),client:r.client||'',items:pdfItems(r.items,[])},tw=force?[]:twinOf(cand),dd=force||tw.length?[]:dupOf(cand);
+    var id=idForNo(r.no),cand={id:id,no:r.no,title:r.title||'',site:r.proj||projOf(r.title),client:r.client||'',items:pdfItems(r.items,[],S.impdv)},tw=force?[]:twinOf(cand),dd=force||tw.length?[]:dupOf(cand);
     if(tw.length||dd.length){pdfDup.push({f:f,no:r.no,d:dd,tw:tw});var de=new Error('dup');de.dup=dd;de.tw=tw;throw de}
-      var no0={id:id,no:r.no,division:S.impdv||'steel',title:r.title||('PDO '+r.no),site:r.proj||projOf(r.title),client:r.client||'',owner:'',pdoDate:r.date,due:'',startDate:'',prodEnd:'',prodDays:'',galvDays:'',finDays:'',notes:r.items.length?'اتسجّل تلقائي من ملف PDF (الخامات والرسومات). راجع اسم المشروع والتشطيب.':'اتسجّل تلقائي من ملف PDF (الخامات بس). راجع اسم المشروع، وضيف الايتمات (الرسومات).',status:'active',createdAt:new Date().toISOString(),items:pdfItems(r.items,[])};
+      var no0={id:id,no:r.no,division:S.impdv||'steel',title:r.title||('PDO '+r.no),site:r.proj||projOf(r.title),client:r.client||'',owner:'',pdoDate:r.date,due:'',startDate:'',prodEnd:'',prodDays:'',galvDays:'',finDays:'',notes:r.items.length?'اتسجّل تلقائي من ملف PDF (الخامات والرسومات). راجع اسم المشروع والتشطيب.':'اتسجّل تلقائي من ملف PDF (الخامات بس). راجع اسم المشروع، وضيف الايتمات (الرسومات).',status:'active',createdAt:new Date().toISOString(),items:pdfItems(r.items,[],S.impdv)};
       return persist('orders',no0,{expect:null,retry:function(){}}).then(function(ok){
         if(ok!==true){var o2=orderByNo(r.no);if(o2)exists(o2);var se=new Error('save');throw se}
         if(usingDb)localPut('orders',no0);logOrder(null,no0,'من ملف PDF',['الملف: '+f.name]);return [r,id,isNew,r.items.length]});
@@ -4228,7 +4232,8 @@ function linesTable(k,o,M,vals,onChange){
 }
 function openRec(kind,rec,pre){
   if(lockStop(rec?rec.orderId:((pre&&pre.orderId)||'')))return;
-  var k=K[kind],M=agg(rec&&rec.id),opts=orderOptions(rec&&rec.orderId);
+  if(kind==='galv'&&!rec&&pre&&isBr(orderOf(pre.orderId))){alertBox(BR_NG);return}
+  var k=K[kind],M=agg(rec&&rec.id),opts=orderOptions(rec&&rec.orderId).filter(function(t){return kind!=='galv'||(rec&&rec.orderId===t[0])||!isBr(orderOf(t[0]))});
   if(!opts.length){openModal(k.title,h('div',null,h('div',{class:'empty'},h('b',null,'لازم يكون في أوردر مفتوح الأول'),'سجّل أوردر وبعدين ارجع هنا.'),h('div',{class:'actions'},h('button',{class:'btn',type:'button',onclick:closeModal},'إغلاق'))));return}
   var vals={},warned=false;
   if(rec)(rec.lines||[]).forEach(function(l){vals[l.itemId]={qty:l.qty,pass:l.pass,fail:l.fail}});
@@ -5458,7 +5463,7 @@ Object.assign(FULL,{"⏳ جاري حفظ الأوردر": "⏳ Saving order", "�
 Object.assign(FULL,{"👁 عرض الأوردر": "👁 Order view", "مفيش أوردر بالرقم أو الاسم ده": "No order with this number or name", "اكتب رقم الأوردر وشوف وصل لفين": "Type an order number to see where it is", "وصل لفين": "Progress", "التسليمات": "Deliveries", "لسه مفيش تسليمات.": "No deliveries yet.", "مفيش ملفات.": "No files.", "📄 الإذن": "📄 Note", "لسه مفيش حركة متسجّلة": "No movement recorded yet", "لسه مفيش ميعاد تسليم متحدد": "No delivery date set yet", "التسليم النهارده": "Delivery is today", "الأوردر مقفول": "The order is closed", "الأوردر اتسجّل": "Order received", "خلص": "Done", "شغال": "In progress", "لسه": "Pending", "مشاهدة بس: عرض الأوردر (لمدراء المشاريع)": "View only: order view (for project managers)"});
 Object.assign(FULL,{"الأوردرات لسه بتتحمّل. استنى ثواني وجرّب تاني.":"Orders are still loading. Wait a few seconds and try again."});
 Object.assign(FULL,{"عرض الأوردر":"Order view","تسجيل الورشة":"Workshop"});
-Object.assign(FULL,{"براكت":"Bracket","القسم":"Division","مسؤول القسم":"Section head"});
+Object.assign(FULL,{"براكت":"Bracket","القسم":"Division","مسؤول القسم":"Section head","البراكت مالوش جلفنة: إنتاج وتسليم بس.":"Bracket orders do not go to galvanizing: production and delivery only."});
 Object.assign(FULL,{"← رجوع":"← Back"});
 Object.assign(FULL,{"🌐 ترجم": "🌐 Translate", "🌐 عربي ← إنجليزي": "🌐 Arabic → English", "جاري الترجمة...": "Translating...", "الترجمة مش متاحة على الجهاز ده دلوقتي.": "Translation is not available on this device now.", "الرسالة اتبعتت من غير ترجمة. الترجمة مش متاحة على الجهاز ده دلوقتي.": "The message was sent without a translation. Translation is not available on this device now.", "اللي تكتبه بالعربي يظهر بالإنجليزي للكل، والعربي تحته": "What you write in Arabic shows in English for everybody, with the Arabic under it"});
 Object.assign(FULL,{"✓ الصورة اتنسخت": "✓ Picture copied", "✓ الصورة اتحفظت على الجهاز": "✓ Picture saved on the device", "1. افتح واتساب:": "1. Open WhatsApp:", "برنامج واتساب": "WhatsApp program", "2. اختار الشخص أو الجروب.": "2. Choose the person or the group.", "3. دوس Ctrl+V، هتظهر الصورة، ودوس إرسال.": "3. Press Ctrl+V, the picture appears, then press Send.", "3. اسحب الصورة من التنزيلات على الشات، ودوس إرسال.": "3. Drag the picture from Downloads into the chat, then press Send."});
