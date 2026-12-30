@@ -45,7 +45,7 @@ STUB = """window.mkdb=function(D,opt){opt=opt||{};var st={};Object.keys(D).forEa
  W.emit=c=>{(L[c]||[]).forEach(f=>f({docs:Object.keys(st[c]||{}).map(i=>({id:i,data:()=>JSON.parse(JSON.stringify(st[c][i]))}))}))};
  W.db={collection:c=>({onSnapshot:(cb)=>{(L[c]=L[c]||[]).push(cb);setTimeout(()=>W.emit(c),5);return()=>{}}}),
  doc:p=>{var [c,i]=p.split('/');return{set:async(d,o)=>{W.sets.push([p,o&&o.expect]);await wait();if(W.before){var r=W.before(c,i,d,o);if(r instanceof Error)throw r;if(r&&r.then)await r}
-   st[c]=st[c]||{};if(o&&'expect' in o&&o.expect!==undefined){var cur=st[c][i];if(!cur||(cur.updatedAt||'')!==(o.expect||'')){var e=new Error('c');e.code='conflict';throw e}}
+   st[c]=st[c]||{};if(o&&'expect' in o&&o.expect!==undefined){var cur=st[c][i];if(o.expect===null?cur:(!cur||(cur.updatedAt||'')!==(o.expect||''))){var e=new Error('c');e.code='conflict';throw e}}
    st[c][i]=JSON.parse(JSON.stringify(d));if(!W.noEmit)setTimeout(()=>W.emit(c),1)},
   get:async()=>{await wait();if(W.getFail)throw new Error('offline');return st[c]&&st[c][i]?Object.assign({id:i},JSON.parse(JSON.stringify(st[c][i]))):null},delete:async()=>{delete st[c][i]}}}};return W.db}"""
 def shared(br, base, d=None):
@@ -129,6 +129,18 @@ def run(br, base):
         p.e(f"S.dv='all';S.tab='{t}';render()"); n = p.p.locator('#view .chip', has_text='BRACKET').first; n.click(); p.p.wait_for_timeout(200)
         check(f'division button works in {t}', p.e('S.dv') == 'bracket' and '3001' not in p.text() and not p.err, p.err)
     p.close()
+    # the workshop lists show every open order, however many there are
+    d = data(); d['orders'] += [order(f'z{i}', str(4000 + i), 'steel', [(3, 'none')]) for i in range(60)]
+    p = Page(br, base, d=d); p.e("S.tab='shop';render()"); tot = p.e("V.list.filter(x=>!x.closed&&x.o.status!=='hold'&&swRows('prod',x).length).length"); p.e("DVP='all';swReset('prod');render()")
+    check('workshop production list shows every order', tot > 60 and p.p.locator('.sw-o').count() == tot and '4059' in p.text(), [tot, p.p.locator('.sw-o').count()])
+    p.e("openGalvSend()"); p.p.wait_for_timeout(200); check('send-to-galvanizing list shows every order', '4059' in p.text('body') and not p.err, p.err)
+    p.close()
+    d = data(); d['orders'].append(order('zf', '4100', 'steel', [(3, 'none')])); it = d['orders'][-1]['items'][0]['id']
+    d['prod'].append({'id': 'pzf', 'orderId': 'zf', 'date': day(1), 'type': 'prod', 'lines': [{'itemId': it, 'qty': 3}]})
+    p = Page(br, base, d=d); p.e("S.tab='shop';DVP='all';swReset('prod');render()"); p.p.fill('#sw-q', '4100')
+    check('a fully produced order says so', 'اتنتج بالكامل' in p.p.locator('.sw-list').inner_text(), p.p.locator('.sw-list').inner_text()); p.close()
+    d['orders'][-1]['status'] = 'hold'; p = Page(br, base, d=d); p.e("S.tab='shop';DVP='all';swReset('prod');render()"); p.p.fill('#sw-q', '4100')
+    check('an order on hold is not called fully produced', 'اتنتج بالكامل' not in p.p.locator('.sw-list').inner_text()); p.close()
     # early warning and daily recording
     p = Page(br, base)
     check('order close to its date and not ready is flagged', p.e("V.by.s2.attn.some(a=>a[0]==='risk')") and not p.e("V.by.s1.attn.some(a=>a[0]==='risk')"))
