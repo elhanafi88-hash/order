@@ -3142,7 +3142,7 @@ function spList(r,ok){
 function spTotals(L){var T={},K=[];L.forEach(function(l){if(T[l.t]==null){T[l.t]=0;K.push(l.t)}T[l.t]=r3(T[l.t]+l.q)});return h('div',{class:'sp-t'},K.map(function(k){return h('span',null,h('span',null,k),' ',h('b',{class:'num'},fq(T[k])))}))}
 /* no button open: everything of the period. A button open: only its own records; an order picked: all the records of that order there */
 function spCard(){
-  var act=SW.act,pw=SW.pw,oid=act?SW.oid:'',two=act==='galv'||act==='ret',r=oid?null:spRange(),L=spList(r,act?function(k,o){return k===act&&(oid?o.id===oid:two?isBr(o)===pw:dvIn(o))}:null),many=!r||r[0]!==r[1],MX=300,last='',tdy=!many&&r[0]===today();
+  var act=SW.act,pw=SW.pw,oid=act&&SW.oid&&V.by[SW.oid]&&orderOf(SW.oid)?SW.oid:'',two=act==='galv'||act==='ret',r=oid?null:spRange(),L=spList(r,act?function(k,o){return k===act&&(oid?o.id===oid:two?isBr(o)===pw:dvIn(o))}:null),many=!r||r[0]!==r[1],MX=300,last='',tdy=!many&&r[0]===today();
   return h('section',{class:'panelbox sw-day',id:'sw-rec'},h('h2',{class:'sec'},act?h('span',null,'📜 ',h('span',null,SPN[spKey()]),oid?h('span',{'data-noi18n':''},' · '+orderOf(oid).no):null):tdy?'اتسجّل النهارده':'اللي اتسجّل'),oid?null:spBar(),
     L.length?spTotals(L):h('div',{class:'small-t'},oid?'لسه مفيش حاجة اتسجّلت على الأوردر ده هنا.':tdy?'لسه مفيش حاجة اتسجّلت النهارده.':'مفيش حاجة اتسجّلت في الفترة دي.'),
     L.slice(0,MX).map(function(l){var hd=null;if(many&&l.d!==last){last=l.d;hd=h('h3',{class:'sp-h num'},fd(l.d))}
