@@ -595,6 +595,8 @@ function delivBlock(c,q,prodExtra,prior){
   var after=c.deliv+q,prodT=c.prod+(prodExtra||0);if(!(q>0)||q<=n(prior))return '';
   if(after>c.qty)return c.it.name+': التسليم هيبقى '+fq(after)+' وده أكتر من كمية الأوردر ('+fq(c.qty)+'). أقصى تسليم دلوقتي '+fq(Math.max(0,c.qty-c.deliv))+'.';
   if(after>prodT)return c.it.name+': مش ممكن تسلّم أكتر من اللي اتنتج. اتنتج '+fq(prodT)+' واتسلّم قبل كده '+fq(c.deliv)+'، يعني أقصى تسليم دلوقتي '+fq(Math.max(0,prodT-c.deliv))+'. سجّل الإنتاج الأول.';
+  /* bracket pieces that are out for powder coating cannot be delivered before they come back */
+  if(c.br&&c.out>0&&after>prodT-c.out)return c.it.name+': '+fq(c.out)+' قطعة لسه في البودر كوتنج. سجّل رجوعها الأول.';
   return '';
 }
 function sumLines(ls,key){return (ls||[]).reduce(function(s,l){return s+n(l[key||'qty'])},0)}
@@ -1089,7 +1091,7 @@ function openItemEdit(oid,iid){
     if(c.prod>0)W.push('اتنتج منها '+fq(c.prod)+' قطعة قبل التعديل، راجع لو محتاجة تتصلّح');
     if(qty<c.prod)W.push('الكمية الجديدة أقل من اللي اتنتج');
     if(plan>qty)W.push('دفعات التسليم ('+fq(plan)+') أكتر من الكمية الجديدة، عدّلها بعد الحفظ');
-    if(fs.value!==finOf(was0)&&c.sent>0)W.push('اتبعت منها '+fq(c.sent)+' قطعة للجلفنة، وتغيير التشطيب هيغيّر حساب الجاهز');
+    if(fs.value!==finOf(was0)&&c.sent>0&&!c.br)W.push('اتبعت منها '+fq(c.sent)+' قطعة للجلفنة، وتغيير التشطيب هيغيّر حساب الجاهز');
     var wk=W.join(' · ');
     if(wk&&warned!==wk){warned=wk;err.className='msg warn';err.textContent='تنبيه: '+wk+'.';btn.textContent='احفظ برغم التنبيه';return}
     var ob=Object.assign({},cur),e={at:new Date().toISOString(),by:curUser(),why:reason,name:was0.name,qty:n(was0.qty),finish:finOf(was0),file:f?f.name:''};
@@ -2137,7 +2139,7 @@ function vGalv(){
     });
   });
   return [
-    h('div',{class:'bar'},h('span',{class:'small-t'},open.length+' إذن مفتوح عند الجلفنة'),h('span',{class:'sp'}),h('span',{class:'small-t',id:'dnmsg'}),
+    h('div',{class:'bar'},h('span',{class:'small-t'},open.filter(function(r){return !pwRec(r)}).length+' إذن مفتوح عند الجلفنة'),open.some(pwRec)?h('span',{class:'small-t'},open.filter(pwRec).length+' إذن مفتوح عند البودر'):null,h('span',{class:'sp'}),h('span',{class:'small-t',id:'dnmsg'}),
       h('button',{class:'btn',type:'button',onclick:function(){openReturn()}},'تسجيل رجوع من الجلفنة'),
       h('button',{class:'btn primary',type:'button',onclick:function(){openGalvSend()}},'+ إرسال للجلفنة (DN)'),h('button',{class:'btn',type:'button',onclick:function(){openGalvSend('',true)}},'🎨 إرسال للبودر (براكت)'),h('button',{class:'btn',type:'button',onclick:function(){openNotes('','galv')}},'📄 أذونات الجلفنة')),
     galvBulkBar(),
@@ -2990,7 +2992,7 @@ function putNote(r,f){
 function putNote0(r,f){
   return shrinkImg(f).then(function(g){var ty=EXT[(g.name.split('.').pop()||'').toLowerCase()]||g.type;
     return as.upload(g,{type:ty}).then(function(u){
-      var d={id:newId(),orderId:r.orderId,itemId:'',kind:'dn',recId:r.id,note:r.no?'إذن تسليم '+r.no:(r.dn?'جلفنة DN '+r.dn:undefined),name:g.name,assetId:u.id,size:u.sizeBytes,type:u.contentType,date:today(),createdAt:new Date().toISOString()};
+      var d={id:newId(),orderId:r.orderId,itemId:'',kind:'dn',recId:r.id,note:r.no?'إذن تسليم '+r.no:(r.dn?gx(orderOf(r.orderId),'جلفنة DN ')+r.dn:undefined),name:g.name,assetId:u.id,size:u.sizeBytes,type:u.contentType,date:today(),createdAt:new Date().toISOString()};
       return persist('docs',d).then(function(ok){if(ok===false)throw new Error('doc');if(!D.docs.some(function(z){return z.id===d.id}))D.docs.push(d);logFile(d);return d})})});
 }
 var NT={q:'',f:'all',k:'deliv'};
@@ -3003,7 +3005,7 @@ function openNotes(q,kind){
     if(!f||NBUSY[r.id])return;var o=orderOf(r.orderId);if(!o||lockStop(o))return;
     var b=noteFileBad(f);if(b){msg.className='msg';msg.textContent=b;return}
     msg.className='small-t';msg.textContent='جاري رفع الملف...';
-    putNote(r,f).then(function(){msg.className='sw-ok';msg.textContent='✓ اترفع إذن أوردر '+o.no+'. '+(NT.k==='galv'?'الإرسال للجلفنة اتأكد.':'التسليم اتأكد.');draw();sched()},
+    putNote(r,f).then(function(){msg.className='sw-ok';msg.textContent='✓ اترفع إذن أوردر '+o.no+'. '+(NT.k==='galv'?gx(o,'الإرسال للجلفنة اتأكد.'):'التسليم اتأكد.');draw();sched()},
       function(){msg.className='msg';msg.textContent='الملف ما اترفعش. اتأكد من الإنترنت وجرّب تاني.';draw()});
   }
   function draw(){
@@ -3238,7 +3240,7 @@ function orderCard(x){
 }
 function mornCard(){
   var y=addDays(today(),-1),R=dailyData(y,1),T=R.tot,op=V.list.filter(function(x){return !x.closed&&dOk(x.o)});function nos(l){return l.map(function(x){return x.o.no})}
-  return {head:'ملخص امبارح',sub:fd(y),nums:[['اتنتج',T.pProd,CC.prod],['راح الجلفنة',T.pGalv,CC.galv],['رجع من الجلفنة',R.pRet,CC.back],['اتسلّم',T.pDeliv,CC.ready]].filter(function(w,i){return S.dv==='bracket'?i===0||i===3:true}),
+  return {head:'ملخص امبارح',sub:fd(y),nums:[['اتنتج',T.pProd,CC.prod],['راح الجلفنة',T.pGalv,CC.galv],['رجع من الجلفنة',R.pRet,CC.back],['راح البودر',drSum(R.pw),CC.galv],['رجع من البودر',drSum(R.pwBack),CC.back],['اتسلّم',T.pDeliv,CC.ready]].filter(function(w,i){return i===3||i===4?w[1]>0:!(S.dv==='bracket'&&(i===1||i===2))}),
     lists:[['📋','أوردرات مفتوحة',op.length,CC.ink,[]],['⏰','متأخر',0,CC.late,nos(op.filter(function(x){return x.late}))],['🔥','في الجلفنة من 7 أيام أو أكتر',0,CC.galv,nos(op.filter(function(x){return x.oldest>=7&&!isBr(x.o)}))],['📦','جاهز للتسليم',0,CC.ready,nos(op.filter(function(x){return x.t.ready>0}))]].filter(function(l,i){return !(S.dv==='bracket'&&i===2)}).map(function(l){if(l[4].length)l[2]=l[4].length;return l})};
 }
 function drawCard(m,lang){
@@ -4253,7 +4255,7 @@ function linesTable(k,o,M,vals,onChange){
 function openRec(kind,rec,pre){
   if(lockStop(rec?rec.orderId:((pre&&pre.orderId)||'')))return;
   if(kind==='galv'&&!rec&&pre&&isBr(orderOf(pre.orderId))){alertBox(BR_NG);return}
-  var k=K[kind],M=agg(rec&&rec.id),opts=orderOptions(rec&&rec.orderId).filter(function(t){return kind!=='galv'||(rec&&rec.orderId===t[0])||!isBr(orderOf(t[0]))});
+  var k=K[kind],M=agg(rec&&rec.id),opts=orderOptions(rec&&rec.orderId).filter(function(t){return kind!=='galv'||isBr(orderOf(t[0]))===!!(rec&&pwRec(rec))});
   if(!opts.length){openModal(k.title,h('div',null,h('div',{class:'empty'},h('b',null,'لازم يكون في أوردر مفتوح الأول'),'سجّل أوردر وبعدين ارجع هنا.'),h('div',{class:'actions'},h('button',{class:'btn',type:'button',onclick:closeModal},'إغلاق'))));return}
   var vals={},warned=false;
   if(rec)(rec.lines||[]).forEach(function(l){vals[l.itemId]={qty:l.qty,pass:l.pass,fail:l.fail}});
@@ -4340,7 +4342,7 @@ function openReturn(dnId){
   function outBy(r){var m={};(r.lines||[]).forEach(function(l){m[l.itemId]=(m[l.itemId]||0)+n(l.qty)});(r.returns||[]).forEach(function(x){(x.lines||[]).forEach(function(l){m[l.itemId]=(m[l.itemId]||0)-n(l.qty)})});return m}
   function draw(){
     var r=D.galv.filter(function(x){return x.id===ds.value})[0],m=outBy(r);box.textContent='';
-    box.appendChild(h('div',{class:'lines'},h('table',null,h('thead',null,h('tr',null,['البند','لسه عند الجلفنة','رجع دلوقتي'].map(function(c){return h('th',null,c)}))),
+    box.appendChild(h('div',{class:'lines'},h('table',null,h('thead',null,h('tr',null,['البند',gx(orderOf(r.orderId),'لسه عند الجلفنة'),'رجع دلوقتي'].map(function(c){return h('th',null,c)}))),
       h('tbody',null,Object.keys(m).map(function(iid){var v=vals[iid]||(vals[iid]={});
         return h('tr',null,h('td',null,itemName(r.orderId,iid)),h('td',{class:'num'},fq(Math.max(0,m[iid]))),
           h('td',null,h('input',{type:'number',min:'0',step:'1',value:v.qty==null?'':v.qty,'aria-label':itemName(r.orderId,iid),oninput:function(e){v.qty=e.target.value;reset()}})))})))));
@@ -4348,7 +4350,7 @@ function openReturn(dnId){
   ds.addEventListener('change',function(){vals={};draw();reset()});draw();
   function save(){
     var r=D.galv.filter(function(x){return x.id===ds.value})[0],m=outBy(r),lines=[],warn=[];
-    Object.keys(m).forEach(function(iid){var q=n((vals[iid]||{}).qty);if(q>0){lines.push({itemId:iid,qty:q});if(q>Math.max(0,m[iid]))warn.push(itemName(r.orderId,iid)+': أكتر من اللي عند الجلفنة ('+fq(Math.max(0,m[iid]))+')')}});
+    Object.keys(m).forEach(function(iid){var q=n((vals[iid]||{}).qty);if(q>0){lines.push({itemId:iid,qty:q});if(q>Math.max(0,m[iid]))warn.push(itemName(r.orderId,iid)+gx(orderOf(r.orderId),': أكتر من اللي عند الجلفنة (')+fq(Math.max(0,m[iid]))+')')}});
     if(!lines.length){err.className='msg';err.textContent='اكتب كمية راجعة لبند واحد على الأقل.';return}
     if(warn.length&&!warned){warned=true;err.className='msg warn';err.textContent='تنبيه: '+warn.join(' · ');saveBtn.textContent='احفظ برغم التحذير';return}
     if(lockStop(r.orderId))return;
@@ -4356,7 +4358,7 @@ function openReturn(dnId){
     var nr=Object.assign({},r);nr.returns=(r.returns||[]).concat([{id:newId(),date:dt.value||today(),lines:lines,notes:nt.value.trim()}]);
     persist('galv',nr);closeModal();
   }
-  openModal('تسجيل رجوع من الجلفنة',h('div',null,h('div',{class:'grid'},fld('إذن الإرسال (DN)',ds,true),fld('تاريخ الرجوع',dt),fld('ملاحظات',nt,true)),
+  openModal(dnId&&pwRec(dns.filter(function(x){return x.id===ds.value})[0])?'تسجيل رجوع من البودر':'تسجيل رجوع من الجلفنة',h('div',null,h('div',{class:'grid'},fld('إذن الإرسال (DN)',ds,true),fld('تاريخ الرجوع',dt),fld('ملاحظات',nt,true)),
     h('h3',null,'القطع الراجعة'),box,err,h('div',{class:'actions'},saveBtn,h('button',{class:'btn',type:'button',onclick:closeModal},'إغلاق'))),true);
 }
 /* ===== GALV QUICK RETURN: the return from galvanizing comes without any paper, so it is one tap =====
@@ -4404,7 +4406,7 @@ function undoBlocked(done){var bad=[];
   done.forEach(function(d){(d.lines||[]).forEach(function(l){
     var ret=0,dl=0;D.galv.forEach(function(g){if(g.orderId!==d.r.orderId)return;(g.returns||[]).forEach(function(x){(x.lines||[]).forEach(function(y){if(y.itemId===l.itemId)ret+=n(y.qty)})})});
     D.deliv.forEach(function(v){if(v.orderId!==d.r.orderId)return;(v.lines||[]).forEach(function(y){if(y.itemId===l.itemId)dl+=n(y.qty)})});
-    if(pwRec(d.r)){var a=(agg()[d.r.orderId]||{})[l.itemId]||Z();if(r3(a.prod-(a.sent-(a.ret-n(l.qty)))-a.deliv)<-1e-9&&a.deliv>0)bad.push(d.r.orderId);return}
+    if(pwRec(d.r)){var a=(agg()[d.r.orderId]||{})[l.itemId]||Z(),back=done.reduce(function(s,e){return s+(e.r.orderId===d.r.orderId?e.lines:[]).reduce(function(u,y){return u+(y.itemId===l.itemId?n(y.qty):0)},0)},0);if(r3(a.prod-(a.sent-(a.ret-back))-a.deliv)<-1e-9&&a.deliv>0)bad.push(d.r.orderId);return}
     if(r3(ret-n(l.qty))<r3(dl)-1e-9)bad.push(d.r.orderId)})});
   return bad}
 function undoReturn(done,after){
@@ -5485,7 +5487,7 @@ Object.assign(FULL,{"⏳ جاري حفظ الأوردر": "⏳ Saving order", "�
 Object.assign(FULL,{"👁 عرض الأوردر": "👁 Order view", "مفيش أوردر بالرقم أو الاسم ده": "No order with this number or name", "اكتب رقم الأوردر وشوف وصل لفين": "Type an order number to see where it is", "وصل لفين": "Progress", "التسليمات": "Deliveries", "لسه مفيش تسليمات.": "No deliveries yet.", "مفيش ملفات.": "No files.", "📄 الإذن": "📄 Note", "لسه مفيش حركة متسجّلة": "No movement recorded yet", "لسه مفيش ميعاد تسليم متحدد": "No delivery date set yet", "التسليم النهارده": "Delivery is today", "الأوردر مقفول": "The order is closed", "الأوردر اتسجّل": "Order received", "خلص": "Done", "شغال": "In progress", "لسه": "Pending", "مشاهدة بس: عرض الأوردر (لمدراء المشاريع)": "View only: order view (for project managers)"});
 Object.assign(FULL,{"الأوردرات لسه بتتحمّل. استنى ثواني وجرّب تاني.":"Orders are still loading. Wait a few seconds and try again."});
 Object.assign(FULL,{"عرض الأوردر":"Order view","تسجيل الورشة":"Workshop"});
-Object.assign(FULL,{"براكت":"Bracket","القسم":"Division","مسؤول القسم":"Section head","راح البودر كوتنج":"Sent to powder coating","رجع من البودر كوتنج":"Back from powder coating","براكت · لو الأوردر محتاج":"Bracket · only if the order needs it","قطعة بره":"pcs out","مصنع البودر (اختياري)":"Powder coating plant (optional)","🎨 إرسال للبودر (براكت)":"🎨 Send to powder coating (bracket)","🎨 إرسال للبودر: اختار الأوردر":"🎨 Send to powder coating: choose the order","🎨 إرسال للبودر:":"🎨 Send to powder coating:","🎨 عند البودر دلوقتي:":"🎨 At powder coating now:","+ بودر كوتنج":"+ Powder coating","🎨 راح البودر":"🎨 Sent to powder coating","↩ رجع من البودر":"↩ Back from powder coating","البراكت مالوش جلفنة. لو محتاج يروح بره، استخدم زرار «راح البودر كوتنج».":"Bracket orders do not go to galvanizing. If pieces must go out, use the “Sent to powder coating” button."});
+Object.assign(FULL,{"براكت":"Bracket","القسم":"Division","مسؤول القسم":"Section head","راح البودر كوتنج":"Sent to powder coating","رجع من البودر كوتنج":"Back from powder coating","براكت · لو الأوردر محتاج":"Bracket · only if the order needs it","قطعة بره":"pcs out","قطعة لسه في البودر كوتنج. سجّل رجوعها الأول.":"pcs are still at powder coating. Record their return first.","مصنع البودر (اختياري)":"Powder coating plant (optional)","🎨 إرسال للبودر (براكت)":"🎨 Send to powder coating (bracket)","🎨 إرسال للبودر: اختار الأوردر":"🎨 Send to powder coating: choose the order","🎨 إرسال للبودر:":"🎨 Send to powder coating:","🎨 عند البودر دلوقتي:":"🎨 At powder coating now:","+ بودر كوتنج":"+ Powder coating","🎨 راح البودر":"🎨 Sent to powder coating","↩ رجع من البودر":"↩ Back from powder coating","البراكت مالوش جلفنة. لو محتاج يروح بره، استخدم زرار «راح البودر كوتنج».":"Bracket orders do not go to galvanizing. If pieces must go out, use the “Sent to powder coating” button."});
 Object.assign(FULL,{"← رجوع":"← Back"});
 Object.assign(FULL,{"🌐 ترجم": "🌐 Translate", "🌐 عربي ← إنجليزي": "🌐 Arabic → English", "جاري الترجمة...": "Translating...", "الترجمة مش متاحة على الجهاز ده دلوقتي.": "Translation is not available on this device now.", "الرسالة اتبعتت من غير ترجمة. الترجمة مش متاحة على الجهاز ده دلوقتي.": "The message was sent without a translation. Translation is not available on this device now.", "اللي تكتبه بالعربي يظهر بالإنجليزي للكل، والعربي تحته": "What you write in Arabic shows in English for everybody, with the Arabic under it"});
 Object.assign(FULL,{"✓ الصورة اتنسخت": "✓ Picture copied", "✓ الصورة اتحفظت على الجهاز": "✓ Picture saved on the device", "1. افتح واتساب:": "1. Open WhatsApp:", "برنامج واتساب": "WhatsApp program", "2. اختار الشخص أو الجروب.": "2. Choose the person or the group.", "3. دوس Ctrl+V، هتظهر الصورة، ودوس إرسال.": "3. Press Ctrl+V, the picture appears, then press Send.", "3. اسحب الصورة من التنزيلات على الشات، ودوس إرسال.": "3. Drag the picture from Downloads into the chat, then press Send."});
@@ -5504,6 +5506,7 @@ function pwEn(t){return t.replace(/the galvanizer/g,'the powder coating plant').
 TP=TP.concat(TP.filter(function(t){return t[0].indexOf('جلفنة')>=0&&t[0].indexOf('بودر')<0&&typeof t[1]==='string'}).map(function(t){return [t[0].replace(/جلفنة/g,'بودر'),pwEn(t[1])]}));
 PAT.slice().forEach(function(t){var k=t[0].source;if(k.indexOf('جلفنة')<0||k.indexOf('بودر')>=0||k.indexOf('راح الجلفنة|')>=0)return;
   PAT.push([new RegExp(k.replace(/جلفنة/g,'بودر'),t[0].flags),typeof t[1]==='string'?pwEn(t[1]):function(){return pwEn(t[1].apply(null,arguments))}])});
+PAT.push([/ قطعة لسه في البودر كوتنج\. سجّل رجوعها الأول\.$/g,function(){return ' pcs are still at powder coating. Record their return first.'}]);
 PAT.push([/^(راح البودر|رجع من البودر) · أوردر (.+) · ([\d,.]+) قطعة$/g,function(m,a,b,c){return (a==='راح البودر'?'Sent to powder coating':'Back from powder coating')+' · order '+b+' · '+c+' pcs'}]);
 PAT=TP.map(function(t){
   var rx=t[0].replace(/[.*+?^${}()|[\]\\\/]/g,'\\$&').replace(/\\\{n\\\}/g,'([\\d.,]+)').replace(/\\\{s\\\}/g,'(.+?)');
