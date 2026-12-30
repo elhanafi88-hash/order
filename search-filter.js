@@ -80,6 +80,11 @@
     view.querySelectorAll('.sf-hit').forEach(function (e) { e.classList.remove('sf-hit'); });
 
     if (terms.length) {
+      // شاشة «كمّل الناقص»: كل أوردر كارت لوحده
+      view.querySelectorAll('.fm-r, .fm-m').forEach(function (c) {
+        total++;
+        if (matches(norm(c.textContent), terms)) shown++; else c.classList.add('sf-hide');
+      });
       // الجداول
       view.querySelectorAll('table tbody').forEach(function (tb) {
         groupsOf(tb).forEach(function (g) {

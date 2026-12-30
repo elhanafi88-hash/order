@@ -1,0 +1,109 @@
+"""METAPLEX STEEL order system: checks to run before every publish. Made-up data only; every outside address is blocked."""
+import datetime, functools, http.server, json, os, re, shutil, sys, tempfile, threading
+from playwright.sync_api import sync_playwright
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+AR = re.compile('[\u0621-\u064a]')
+NOW = datetime.date.today()
+FAILS = []
+def day(k=0): return (NOW - datetime.timedelta(days=k)).isoformat()
+def order(i, no, div, items, **k):
+    o = dict(id=i, no=no, division=div, title='PROJ ' + no, site='SITE ' + no, client='ACME', owner='', pdoDate=day(20), due='', status='active', createdAt=day(20) + 'T08:00:00Z',
+             items=[dict(id=f'{i}-{n}', type='', code=f'D{n}', name=f'D{n}', qty=q, finish=f) for n, (q, f) in enumerate(items)])
+    o.update(k); return o
+def rec(i, oid, lines, k=0, **x):
+    return dict(id=i, orderId=oid, lines=[dict(itemId=f'{oid}-{n}', qty=q) for n, q in lines], date=day(k), createdAt=day(k) + 'T09:00:00Z', notes='', **x)
+def data():
+    D = {c: [] for c in ['orders', 'mats', 'prod', 'galv', 'qc', 'deliv', 'docs', 'settings', 'stock', 'log']}
+    D['orders'] = [order('s1', '3001', 'steel', [(10, 'galv'), (6, 'tbc')], priority=True), order('s2', '3002', 'steel', [(20, 'galv')], due=day(-3)),
+                   order('s3', '3003', 'steel', [(5, 'none')], client='', title='P', site='S'), order('b1', '4001', 'bracket', [(10, 'none'), (8, 'powder')])]
+    D['prod'] = [rec('p1', 's1', [(0, 10)], 3, type='prod', by='A'), rec('p2', 'b1', [(0, 10)], 1, type='prod', by='A')]
+    D['galv'] = [rec('g1', 's1', [(0, 6)], 2, dn='GD1-26', galvanizer='Z', returns=[])]
+    D['mats'] = [dict(id='m1', orderId='s3', code='C1', name='TUBE', unit='PCS', required=10, received=2, expected=''), dict(id='m2', orderId='s3', code='C2', name='TUBE', unit='PCS', required=4, received=0, expected=day(-9))]
+    return D
+def check(name, ok, info=''):
+    print(('ok    ' if ok else 'FAIL  ') + name + ('' if ok else '   ' + str(info)[:300]))
+    if not ok: FAILS.append(name)
+
+class Page:
+    def __init__(s, br, base, lang='ar', d=None, q='', size=(1300, 900)):
+        s.c = br.new_context(viewport=dict(width=size[0], height=size[1])); s.err = []
+        s.c.route('**/*', lambda r: r.continue_() if r.request.url.startswith(base) or r.request.url[:5] in ('blob:', 'data:') else r.abort())
+        s.p = s.c.new_page(); s.p.on('pageerror', lambda e: s.err.append(str(e))); s.p.on('dialog', lambda x: x.accept())
+        s.p.goto(base + 'manifest.webmanifest')
+        s.p.evaluate("([a,l])=>{localStorage.setItem('mx-steel-v1',a);localStorage.setItem('mx-ui',JSON.stringify({lang:l,dir:l=='en'?'ltr':'rtl'}));localStorage.setItem('mx-user','TEST')}", [json.dumps(d or data()), lang])
+        s.p.goto(base + 'index.html?local=1' + q); s.p.wait_for_timeout(800)
+    def e(s, x):
+        r = s.p.evaluate("x=>{var r=window.__e(x);return r===undefined||(r&&r.nodeType)?null:JSON.parse(JSON.stringify(r))}", x); s.p.wait_for_timeout(100); return r
+    def text(s, q='#view'): return s.p.inner_text(q)
+    def store(s): return json.loads(s.p.evaluate("localStorage.getItem('mx-steel-v1')"))
+    def close(s): s.c.close()
+
+def names():
+    """two functions of the page with the same name: the later one silently replaces the first"""
+    s = open(os.path.join(ROOT, 'index.html'), encoding='utf8').read(); bad = []
+    for b in re.findall(r'<script>(.*?)</script>', s, re.S):
+        n = re.findall(r'^function ([\w$]+)', b, re.M); bad += sorted({x for x in n if n.count(x) > 1})
+    check('no two functions with the same name', not bad, bad)
+
+def run(br, base):
+    want = data(); names()
+    for lang in ('ar', 'en'):
+        for size in ((1300, 900), (360, 780)):
+            p = Page(br, base, lang, size=size); tag = f'{lang} {size[0]}'
+            for t in p.e('Object.keys(VIEWS)'):
+                p.e(f"S.tab='{t}';render()"); x = p.text()
+                check(f'{tag} screen {t}', x.strip() and not p.err, p.err); p.err = []
+                if lang == 'en' and t != 'chat': check(f'{tag} no Arabic in {t}', not AR.search(x), [l for l in x.split('\n') if AR.search(l)][:3])
+            check(f'{tag} no sideways scroll', p.e('document.documentElement.scrollWidth-innerWidth') <= 0)
+            s = p.store(); check(f'{tag} looking changes nothing', all(s[c] == want[c] for c in ('orders', 'mats', 'prod', 'galv', 'deliv')))
+            p.close()
+    # workshop: production, limits, delivery rules
+    p = Page(br, base, q='&shop=1', size=(390, 800))
+    p.e("DVP='all';swReset('prod');swPick('s1')"); p.p.fill('.sw-n >> nth=0', '99'); p.p.click('.sw-save'); p.p.wait_for_timeout(200)
+    check('production over the quantity is refused', len(p.store()['prod']) == 2)
+    p.p.fill('.sw-n >> nth=0', '2'); p.p.click('.sw-save'); p.p.wait_for_timeout(400)
+    r = [x for x in p.store()['prod'] if x['id'] not in ('p1', 'p2')]
+    check('production is saved on the right drawing', len(r) == 1 and r[0]['orderId'] == 's1' and r[0]['lines'] == [dict(itemId='s1-1', qty=2)] and r[0]['date'] == day(), r)
+    check('galvanized pieces are not ready before they come back', p.e("calcOrder(orderOf('s1'),agg()).rows[0].ready") == 0)
+    p.e("swReset('ret');swPick('s1')"); p.p.fill('.sw-n >> nth=0', '4'); p.p.click('.sw-save'); p.p.wait_for_timeout(400)
+    check('return from galvanizing makes them ready', p.e("calcOrder(orderOf('s1'),agg()).rows[0].ready") == 4)
+    p.e("swReset('deliv');swPick('s1')"); p.p.fill('#sw-no', 'X1'); p.p.fill('.sw-n >> nth=0', '4'); p.p.click('.sw-save'); p.p.wait_for_timeout(500)
+    check('delivery is saved with its note number', [x['no'] for x in p.store()['deliv']] == ['X1'], p.store()['deliv'])
+    check('bracket orders are not offered for galvanizing', p.e("swReset('galv');swRows('galv',V.by.b1).length") == 0)
+    p.e("swReset('galv',true);swPick('b1')"); p.p.fill('.sw-n >> nth=0', '6'); p.p.click('.sw-save'); p.p.wait_for_timeout(400)
+    g = [x for x in p.store()['galv'] if x['orderId'] == 'b1']; check('powder coating has its own numbers', len(g) == 1 and g[0]['dn'].startswith('PC1-'), g)
+    check('pieces out at powder coating cannot be delivered', p.e("(function(){var c=calcOrder(orderOf('b1'),agg()).rows[0];return [!!delivBlock(c,5,0,0),!!delivBlock(c,4,0,0)]})()") == [True, False])
+    check('workshop without errors', not p.err, p.err); p.close()
+    # fill missing data
+    p = Page(br, base); p.e("S.tab='fill';render()")
+    check('fill: gaps found', p.e("fmOpen().map(x=>[x.o.no,Object.keys(fmGaps(x)).sort().join()])") == [['3001', 'fin,nodue'], ['4001', 'nodue'], ['3002', ''], ['3003', 'fin,noclient,nodue']], p.e("fmOpen().map(x=>[x.o.no,Object.keys(fmGaps(x)).sort().join()])"))
+    p.p.fill('[aria-label="ميعاد التسليم 3001"]', day(-20)); p.p.select_option('[aria-label="التشطيب 3003"]', 'none'); p.p.fill('[aria-label="العميل 3003"]', 'NEWCO')
+    p.e("D.orders.filter(o=>o.id==='s3')[0].client='OTHER'"); p.p.click('.fm-sv'); p.p.wait_for_timeout(600); o = {x['id']: x for x in p.store()['orders']}
+    check('fill: date saved, nothing else changed', o['s1']['due'] == day(-20) and o['s1']['items'] == want['orders'][0]['items'], o['s1'])
+    check('fill: never replaces what somebody else wrote', o['s3']['client'] == 'OTHER' and o['s3'].get('finOk') is True, o['s3'])
+    check('fill: written in the log', len(p.store()['log']) >= 2)
+    p.e("FM.m='mat';FM.f='all';render()"); p.p.fill('.fm-h input', day(-5)); p.p.click('.fm-sv'); p.p.wait_for_timeout(500); m = {x['id']: x['expected'] for x in p.store()['mats']}
+    check('fill: arrival date only where it was empty', m == dict(m1=day(-5), m2=day(-9)), m); check('fill without errors', not p.err, p.err); p.close()
+    # every division button filters its own sheet
+    p = Page(br, base)
+    for t in ('schedule', 'tracking', 'attention', 'fill'):
+        p.e(f"S.dv='all';S.tab='{t}';render()"); n = p.p.locator('#view .chip', has_text='BRACKET').first; n.click(); p.p.wait_for_timeout(200)
+        check(f'division button works in {t}', p.e('S.dv') == 'bracket' and '3001' not in p.text() and not p.err, p.err)
+    p.close()
+    # early warning and daily recording
+    p = Page(br, base)
+    check('order close to its date and not ready is flagged', p.e("V.by.s2.attn.some(a=>a[0]==='risk')") and not p.e("V.by.s1.attn.some(a=>a[0]==='risk')"))
+    check('daily recording', p.e("[recDay('steel').n,recDay('steel').last,recDay('bracket').last]") == [0, day(2), day(1)], p.e("[recDay('steel'),recDay('bracket')]")); p.close()
+
+def main():
+    tmp = tempfile.mkdtemp(); app = os.path.join(tmp, 'app'); shutil.copytree(ROOT, app, ignore=shutil.ignore_patterns('.git', 'tests'))
+    f = os.path.join(app, 'index.html'); s = open(f, encoding='utf8', newline='').read(); k = "'use strict';\nvar COLS="; assert s.count(k) == 1
+    open(f, 'w', encoding='utf8', newline='').write(s.replace(k, "'use strict';window.__e=function(s){return eval(s)};\nvar COLS="))
+    H = type('H', (http.server.SimpleHTTPRequestHandler,), dict(log_message=lambda *a: None))
+    srv = http.server.ThreadingHTTPServer(('127.0.0.1', 0), functools.partial(H, directory=app)); threading.Thread(target=srv.serve_forever, daemon=True).start()
+    try:
+        with sync_playwright() as pw:
+            br = pw.chromium.launch(channel='chrome', args=['--no-sandbox']); run(br, f'http://127.0.0.1:{srv.server_port}/'); br.close()
+    finally: srv.shutdown(); shutil.rmtree(tmp)
+    print('\nALL PASSED' if not FAILS else f'\n{len(FAILS)} FAILED: ' + '; '.join(FAILS)); return 1 if FAILS else 0
+if __name__ == '__main__': sys.exit(main())
