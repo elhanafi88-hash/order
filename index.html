@@ -356,6 +356,7 @@ tr.og td.oh.click:nth-child(2){min-width:170px}
 .dv-b[aria-pressed="true"]{background:var(--ink);border-color:var(--ink);color:var(--bg)} .dv-b.bracket[aria-pressed="true"]{background:var(--s-back);border-color:var(--s-back);color:#fff}
 .sw-acts{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px;max-width:640px;margin-inline:auto}
 .sw-act{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:6px;min-height:128px;padding:12px;border:2px solid var(--c);border-radius:14px;background:color-mix(in srgb,var(--c) 12%,var(--surface));color:var(--ink);cursor:pointer} .sw-act b{font-size:20px;text-align:center} .sw-ic{font-size:34px;line-height:1.2}
+.sw-jump{display:block;margin:10px auto;width:100%;max-width:640px} #sw-rec{scroll-margin-top:calc(var(--tabh,0px) + 8px)}
 .sp-bar .bar{margin:8px 0;gap:8px;flex-wrap:wrap} .sp-d{display:flex;align-items:center;gap:6px} .sp-d .in{width:150px;min-width:0} .sp-t{display:flex;flex-wrap:wrap;gap:6px 18px;padding:8px 10px;margin:6px 0;border-radius:8px;background:color-mix(in srgb,var(--s-prod) 9%,transparent)} .sp-h{margin:16px 0 0;font-size:14px;color:var(--accent)}
 .pd{display:block;font-weight:400} .pd-d{display:inline-block;overflow-wrap:normal} .vo-r .pd{grid-column:1/-1}
 .dy table{width:100%;min-width:0;border-collapse:collapse;margin:6px 0} .dy th,.dy td{padding:9px 8px;border-bottom:1px solid var(--line);text-align:start;overflow-wrap:anywhere} .dy h3{margin:14px 0 4px}
@@ -3111,7 +3112,9 @@ function pwBtns(){
   return [b('galv','🎨','راح البودر كوتنج','براكت · لو الأوردر محتاج'),out>0?b('ret','↩','رجع من البودر كوتنج',h('span',null,h('span',{class:'num'},fq(out)),' ',h('span',null,'قطعة بره'))):null];
 }
 /* the workshop list can show any period: {k:'today'|'y1'|'y2'|'d7'|'wk'|'own', a, b}. The week is Monday to Sunday. */
-var SP={k:'today',a:'',b:''};
+var SP={k:'today',a:'',b:''},SPS={};/* every workshop button keeps its own period; its record starts with the last 30 days */
+function spKey(){return SW.act?SW.act+(SW.pw?'-pw':''):'all'}
+var SPN={prod:'سجل الإنتاج',galv:'سجل إرسال الجلفنة',ret:'سجل الرجوع من الجلفنة',deliv:'سجل التسليم','galv-pw':'سجل إرسال البودر','ret-pw':'سجل الرجوع من البودر'};
 var SPK=[['today','النهارده'],['y1','امبارح'],['y2','أول امبارح'],['d7','آخر 7 أيام'],['wk','الأسبوع اللي فات'],['d30','آخر 30 يوم']];
 function spRange(){
   var t=today();if(SP.k==='y1'||SP.k==='y2'){var d=addDays(t,SP.k==='y1'?-1:-2);return [d,d]}
@@ -3124,23 +3127,24 @@ function spRange(){
 function spBar(){
   /* the dates are applied with the button (or Enter): a date being typed is already "valid" half way */
   var r=spRange(),f=[0,1].map(function(i){return h('input',{class:'in',type:'date',id:i?'sp-b':'sp-a',value:r[i],min:'2020-01-01',max:today(),onkeydown:function(e){if(e.key==='Enter')ap()}})});
-  function ap(){var a=f[0].value,b=f[1].value;if(!a&&!b)return;a=a||b;b=b||a;if(a<'2020-01-01'||b<'2020-01-01')return;SP={k:'own',a:a,b:b};render()}
+  function ap(){var a=f[0].value,b=f[1].value;if(!a&&!b)return;a=a||b;b=b||a;if(a<'2020-01-01'||b<'2020-01-01')return;SPS[spKey()]=SP={k:'own',a:a,b:b};render()}
   function dt(i,lb){return h('label',{class:'sp-d'},h('span',{class:'small-t'},lb),f[i])}
-  return h('div',{class:'sp-bar'},h('div',{class:'bar'},SPK.map(function(k){return h('button',{class:'chip',type:'button','aria-pressed':String(SP.k===k[0]),onclick:function(){SP={k:k[0],a:'',b:''};render()}},k[1])})),h('div',{class:'bar'},dt(0,'من يوم'),dt(1,'لحد يوم'),h('button',{class:'btn small',type:'button',onclick:ap},'اعرض')));
+  return h('div',{class:'sp-bar'},h('div',{class:'bar'},SPK.map(function(k){return h('button',{class:'chip',type:'button','aria-pressed':String(SP.k===k[0]),onclick:function(){SPS[spKey()]=SP={k:k[0],a:'',b:''};render()}},k[1])})),h('div',{class:'bar'},dt(0,'من يوم'),dt(1,'لحد يوم'),h('button',{class:'btn small',type:'button',onclick:ap},'اعرض')));
 }
 /* one line per record of the period, newest day first */
-function spList(r){
-  var L=[];function put(o,d,ls,t,at){if(o&&d&&d>=r[0]&&d<=r[1])L.push({d:d,at:String(at||''),t:t,o:o,q:sumLines(ls),ls:ls})}
-  D.prod.forEach(function(x){if(x.type!=='pack')put(orderOf(x.orderId),x.date,x.lines,'إنتاج',x.createdAt)});
-  D.galv.forEach(function(x){var o=orderOf(x.orderId);if(!o)return;put(o,x.date,x.lines,gx(o,'راح الجلفنة'),x.createdAt);(x.returns||[]).forEach(function(y){put(o,y.date,y.lines,gx(o,'رجع من الجلفنة'),y.at||x.createdAt)})});
-  D.deliv.forEach(function(x){put(orderOf(x.orderId),x.date,x.lines,'تسليم',x.createdAt)});
+function spList(r,ok){
+  var L=[];function put(k,o,d,ls,t,at){if(o&&d&&(!r||d>=r[0]&&d<=r[1])&&(!ok||ok(k,o)))L.push({d:d,at:String(at||''),t:t,o:o,q:sumLines(ls),ls:ls})}
+  D.prod.forEach(function(x){if(x.type!=='pack')put('prod',orderOf(x.orderId),x.date,x.lines,'إنتاج',x.createdAt)});
+  D.galv.forEach(function(x){var o=orderOf(x.orderId);if(!o)return;put('galv',o,x.date,x.lines,gx(o,'راح الجلفنة'),x.createdAt);(x.returns||[]).forEach(function(y){put('ret',o,y.date,y.lines,gx(o,'رجع من الجلفنة'),y.at||x.createdAt)})});
+  D.deliv.forEach(function(x){put('deliv',orderOf(x.orderId),x.date,x.lines,'تسليم',x.createdAt)});
   return L.sort(function(a,b){return b.d.localeCompare(a.d)||b.at.localeCompare(a.at)});
 }
 function spTotals(L){var T={},K=[];L.forEach(function(l){if(T[l.t]==null){T[l.t]=0;K.push(l.t)}T[l.t]=r3(T[l.t]+l.q)});return h('div',{class:'sp-t'},K.map(function(k){return h('span',null,h('span',null,k),' ',h('b',{class:'num'},fq(T[k])))}))}
+/* no button open: everything of the period. A button open: only its own records; an order picked: all the records of that order there */
 function spCard(){
-  var r=spRange(),L=spList(r),many=r[0]!==r[1],MX=300,last='',tdy=!many&&r[0]===today();
-  return h('section',{class:'panelbox sw-day'},h('h2',{class:'sec'},tdy?'اتسجّل النهارده':'اللي اتسجّل'),spBar(),
-    L.length?spTotals(L):h('div',{class:'small-t'},tdy?'لسه مفيش حاجة اتسجّلت النهارده.':'مفيش حاجة اتسجّلت في الفترة دي.'),
+  var act=SW.act,pw=SW.pw,oid=act&&SW.oid&&V.by[SW.oid]&&orderOf(SW.oid)?SW.oid:'',two=act==='galv'||act==='ret',r=oid?null:spRange(),L=spList(r,act?function(k,o){return k===act&&(oid?o.id===oid:two?isBr(o)===pw:dvIn(o))}:null),many=!r||r[0]!==r[1],MX=300,last='',tdy=!many&&r[0]===today();
+  return h('section',{class:'panelbox sw-day',id:'sw-rec'},h('h2',{class:'sec'},act?h('span',null,'📜 ',h('span',null,SPN[spKey()]),oid?h('span',{'data-noi18n':''},' · '+orderOf(oid).no):null):tdy?'اتسجّل النهارده':'اللي اتسجّل'),oid?null:spBar(),
+    L.length?spTotals(L):h('div',{class:'small-t'},oid?'لسه مفيش حاجة اتسجّلت على الأوردر ده هنا.':tdy?'لسه مفيش حاجة اتسجّلت النهارده.':'مفيش حاجة اتسجّلت في الفترة دي.'),
     L.slice(0,MX).map(function(l){var hd=null;if(many&&l.d!==last){last=l.d;hd=h('h3',{class:'sp-h num'},fd(l.d))}
       return [hd,h('button',{class:'sw-l',type:'button',onclick:function(){openDay(l.o.id,[l.d,l.d])}},h('span',null,l.t),h('span',null,h('b',{'data-noi18n':''},l.o.no),' ',dTag(l.o)),h('span',{class:'num',dir:'auto'},fq(l.q)+' قطعة'),h('span',{class:'small-t sw-ln','data-noi18n':'',dir:'ltr'},lineNames(l.o.id,l.ls)))]}),
     L.length>MX?h('div',{class:'small-t'},'القايمة طويلة. صغّر الفترة عشان تشوف الباقي.'):null,
@@ -3148,6 +3152,7 @@ function spCard(){
 }
 function vShop(){
   if(SW.act&&!swMay(SW.act))swReset('');
+  SP=SPS[spKey()]||{k:SW.act?'d30':'today',a:'',b:''};
   var out=[];
   if(SW.ok)out.push(h('div',{class:'sw-ok',role:'status'},h('b',null,'✓ اتحفظ'),' ',h('span',null,SW.ok)));
   if(SW.warn&&!SW.act)out.push(h('div',{class:'sw-warn',role:'alert'},SW.warn));
@@ -3172,7 +3177,7 @@ function vShop(){
       if(ok.length>25)box.appendChild(h('div',{class:'small-t'},'في أوردرات تانية. اكتب الرقم عشان توصل أسرع.'));
       if(!ok.length)box.appendChild(h('div',{class:'empty'},h('b',null,m.length&&q?'الأوردر موجود، بس مفيش قطع ينفع تتسجّل هنا':'مفيش أوردرات هنا'),m.length&&q&&noDv&&!SW.pw&&m.every(function(z){return isBr(z.x.o)})?BR_NG:m.length&&q&&SW.act!=='prod'?'اتأكد إن الخطوة اللي قبلها اتسجّلت.':''));
     };
-    list();out.push(noDv?null:dvBar(function(){SW.q='';render()}),qi,box);return out;
+    list();out.push(noDv?null:dvBar(function(){SW.q='';render()}),h('button',{class:'btn sw-jump',type:'button',onclick:function(){var e=$('sw-rec');if(e)e.scrollIntoView({behavior:'smooth',block:'start'})}},'📜 ',h('span',null,SPN[spKey()]),' ↓'),qi,box,spCard());return out;
   }
   var rows=swRows(SW.act,x),btn,sum=function(){var t=0;rows.forEach(function(z){t+=Math.max(0,n(SW.vals[z.c.it.id]))});btn.textContent=SW.busy?'جاري الحفظ...':(t>0?'احفظ '+fq(r3(t))+' قطعة':'احفظ')};
   btn=h('button',{class:'btn primary sw-save',type:'button',disabled:SW.busy,onclick:swSave});
@@ -3186,7 +3191,7 @@ function vShop(){
   if(SW.act==='prod'){var fpd=prodDates(x.o.id),fin=x.rows.filter(function(c){return c.qty>0&&c.prod>=c.qty});
     if(fin.length)out.push(h('div',{class:'sw-items sw-fin'},h('b',null,'✓ اتنتج بالكامل'),fin.map(function(c){return h('div',null,h('span',null,h('bdi',{dir:'ltr','data-noi18n':''},c.it.name),pdTag(fpd[c.it.id])),h('span',{class:'num',dir:'ltr'},fq(c.prod)+' / '+fq(c.qty)))})))}
   if(SW.err)out.push(h('div',{class:'msg sw-err',role:'alert'},SW.err));
-  sum();out.push(btn);return out;
+  sum();out.push(btn,spCard());return out;
 }
 /* ===== end WORKSHOP SCREEN ===== */
 /* ===== AUTO BACKUP: once a day, the first time a manager opens the page, a compressed copy of all records is kept inside the shared storage.
@@ -5565,7 +5570,7 @@ Object.assign(FULL,{"⏳ جاري حفظ الأوردر": "⏳ Saving order", "�
 Object.assign(FULL,{"👁 عرض الأوردر": "👁 Order view", "مفيش أوردر بالرقم أو الاسم ده": "No order with this number or name", "اكتب رقم الأوردر وشوف وصل لفين": "Type an order number to see where it is", "وصل لفين": "Progress", "التسليمات": "Deliveries", "لسه مفيش تسليمات.": "No deliveries yet.", "مفيش ملفات.": "No files.", "📄 الإذن": "📄 Note", "لسه مفيش حركة متسجّلة": "No movement recorded yet", "لسه مفيش ميعاد تسليم متحدد": "No delivery date set yet", "التسليم النهارده": "Delivery is today", "الأوردر مقفول": "The order is closed", "الأوردر اتسجّل": "Order received", "خلص": "Done", "شغال": "In progress", "لسه": "Pending", "مشاهدة بس: عرض الأوردر (لمدراء المشاريع)": "View only: order view (for project managers)"});
 Object.assign(FULL,{"الأوردرات لسه بتتحمّل. استنى ثواني وجرّب تاني.":"Orders are still loading. Wait a few seconds and try again."});
 Object.assign(FULL,{"عرض الأوردر":"Order view","تسجيل الورشة":"Workshop"});
-Object.assign(FULL,{"من يوم":"From","لحد يوم":"To","امبارح":"Yesterday","أول امبارح":"Day before yesterday","الأسبوع اللي فات":"Last week","آخر 7 أيام":"Last 7 days","آخر 30 يوم":"Last 30 days","اعرض":"Show","اللي اتسجّل":"Recorded","مفيش حاجة اتسجّلت في الفترة دي.":"Nothing was recorded in this period.","القايمة طويلة. صغّر الفترة عشان تشوف الباقي.":"The list is long. Choose a shorter period to see the rest.","العدد":"Pieces","الحركات":"Movements","النهارده":"Today","إجمالي المنتج":"Total produced","تاريخ الإنتاج":"Production date","✓ اتنتج بالكامل":"✓ Fully produced","اتنتج":"Produced","اتسلّم":"Delivered"});
+Object.assign(FULL,{"سجل الإنتاج":"Production record","سجل إرسال الجلفنة":"Sent to galvanizing record","سجل الرجوع من الجلفنة":"Back from galvanizing record","سجل التسليم":"Delivery record","سجل إرسال البودر":"Sent to powder coating record","سجل الرجوع من البودر":"Back from powder coating record","لسه مفيش حاجة اتسجّلت على الأوردر ده هنا.":"Nothing is recorded on this order here yet.","من يوم":"From","لحد يوم":"To","امبارح":"Yesterday","أول امبارح":"Day before yesterday","الأسبوع اللي فات":"Last week","آخر 7 أيام":"Last 7 days","آخر 30 يوم":"Last 30 days","اعرض":"Show","اللي اتسجّل":"Recorded","مفيش حاجة اتسجّلت في الفترة دي.":"Nothing was recorded in this period.","القايمة طويلة. صغّر الفترة عشان تشوف الباقي.":"The list is long. Choose a shorter period to see the rest.","العدد":"Pieces","الحركات":"Movements","النهارده":"Today","إجمالي المنتج":"Total produced","تاريخ الإنتاج":"Production date","✓ اتنتج بالكامل":"✓ Fully produced","اتنتج":"Produced","اتسلّم":"Delivered"});
 Object.assign(FULL,{"براكت":"Bracket","القسم":"Division","مسؤول القسم":"Section head","راح البودر كوتنج":"Sent to powder coating","رجع من البودر كوتنج":"Back from powder coating","براكت · لو الأوردر محتاج":"Bracket · only if the order needs it","قطعة بره":"pcs out","قطعة لسه في البودر كوتنج. سجّل رجوعها الأول.":"pcs are still at powder coating. Record their return first.","مصنع البودر (اختياري)":"Powder coating plant (optional)","🎨 إرسال للبودر (براكت)":"🎨 Send to powder coating (bracket)","🎨 إرسال للبودر: اختار الأوردر":"🎨 Send to powder coating: choose the order","🎨 إرسال للبودر:":"🎨 Send to powder coating:","🎨 عند البودر دلوقتي:":"🎨 At powder coating now:","+ بودر كوتنج":"+ Powder coating","🎨 راح البودر":"🎨 Sent to powder coating","↩ رجع من البودر":"↩ Back from powder coating","البراكت مالوش جلفنة. لو محتاج يروح بره، استخدم زرار «راح البودر كوتنج».":"Bracket orders do not go to galvanizing. If pieces must go out, use the “Sent to powder coating” button."});
 Object.assign(FULL,{"← رجوع":"← Back"});
 Object.assign(FULL,{"🌐 ترجم": "🌐 Translate", "🌐 عربي ← إنجليزي": "🌐 Arabic → English", "جاري الترجمة...": "Translating...", "الترجمة مش متاحة على الجهاز ده دلوقتي.": "Translation is not available on this device now.", "الرسالة اتبعتت من غير ترجمة. الترجمة مش متاحة على الجهاز ده دلوقتي.": "The message was sent without a translation. Translation is not available on this device now.", "اللي تكتبه بالعربي يظهر بالإنجليزي للكل، والعربي تحته": "What you write in Arabic shows in English for everybody, with the Arabic under it"});
