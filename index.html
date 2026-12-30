@@ -356,8 +356,9 @@ tr.og td.oh.click:nth-child(2){min-width:170px}
 .dv-b[aria-pressed="true"]{background:var(--ink);border-color:var(--ink);color:var(--bg)} .dv-b.bracket[aria-pressed="true"]{background:var(--s-back);border-color:var(--s-back);color:#fff}
 .sw-acts{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px;max-width:640px;margin-inline:auto}
 .sw-act{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:6px;min-height:128px;padding:12px;border:2px solid var(--c);border-radius:14px;background:color-mix(in srgb,var(--c) 12%,var(--surface));color:var(--ink);cursor:pointer} .sw-act b{font-size:20px;text-align:center} .sw-ic{font-size:34px;line-height:1.2}
+.pd{display:block;font-weight:400} .pd-d{display:inline-block;overflow-wrap:normal} .vo-r .pd{grid-column:1/-1}
 .dy table{width:100%;min-width:0;border-collapse:collapse;margin:6px 0} .dy th,.dy td{padding:9px 8px;border-bottom:1px solid var(--line);text-align:start;overflow-wrap:anywhere} .dy h3{margin:14px 0 4px}
-.sw-fin{margin-top:16px;padding:10px 12px;border:1px solid var(--line);border-radius:10px;background:color-mix(in srgb,var(--s-ready) 9%,transparent)} .sw-fin>div{display:flex;justify-content:space-between;gap:10px;padding:6px 0} .sw-fin span:first-child{min-width:0;overflow-wrap:anywhere} .vo-d>*{min-width:0;overflow-wrap:anywhere}
+.sw-fin{margin-top:16px;padding:10px 12px;border:1px solid var(--line);border-radius:10px;background:color-mix(in srgb,var(--s-ready) 9%,transparent)} .sw-fin>div{display:flex;justify-content:space-between;gap:10px;padding:6px 0} .sw-fin span:first-child{min-width:0;overflow-wrap:anywhere} .sw-fin>div>.num{white-space:nowrap;flex:none} .vo-d>*{min-width:0;overflow-wrap:anywhere}
 .sw-day,.sw-hd,.sw-q,.sw-list,.sw-items,.sw-ot,.sw-save,.sw-ok,.sw-err{max-width:640px;margin-inline:auto} .sw-day{margin-top:16px}
 .sw-ok{background:color-mix(in srgb,var(--ok) 16%,var(--surface));border:1px solid var(--ok);border-radius:10px;padding:14px;margin-bottom:12px;font-size:16px}
 .sw-l{display:grid;grid-template-columns:1fr auto 90px;gap:10px;align-items:center;padding:8px 0;border-bottom:1px solid var(--line)} .sw-l .num{text-align:end} button.sw-l{width:100%;border-width:0 0 1px;background:none;color:inherit;font:inherit;text-align:start;cursor:pointer} .sw-ln{grid-column:1/-1;text-align:start;overflow-wrap:anywhere}
@@ -3149,8 +3150,8 @@ function vShop(){
     out.push(h('div',{class:'field',style:'max-width:640px;margin:10px auto 0'},fi,fb,SW.file&&!SW.busy?h('button',{class:'btn small',type:'button',style:'align-self:center',onclick:function(){SW.file=null;SW.err='';render()}},'✕ شيل الملف'):null))}
   out.push(h('div',{class:'sw-items'},rows.map(function(z){var id=z.c.it.id,i=h('input',{class:'in sw-n',type:'number',inputmode:'decimal',min:'0',max:String(z.max),step:'any',placeholder:'0','aria-label':z.c.it.name,value:SW.vals[id]==null?'':SW.vals[id],oninput:function(e){SW.vals[id]=e.target.value;i.classList.toggle('need',n(e.target.value)>z.max);sum()}});
     return h('div',{class:'sw-i'},h('div',null,h('b',{'data-noi18n':''},z.c.it.name),editTag(z.c.it),h('small',null,h('span',null,'المتاح'),' ',h('span',{class:'num'},fq(z.max)),SW.act==='prod'&&z.c.prod>0?[' · ',h('span',null,'اتنتج'),' ',h('span',{class:'num',dir:'ltr'},fq(z.c.prod)+' / '+fq(z.c.qty))]:null)),i,h('button',{class:'btn',type:'button',onclick:function(){i.value=SW.vals[id]=String(z.max);i.classList.remove('need');sum()}},'الكل'))})));
-  if(SW.act==='prod'){var fin=x.rows.filter(function(c){return c.qty>0&&c.prod>=c.qty});
-    if(fin.length)out.push(h('div',{class:'sw-items sw-fin'},h('b',null,'✓ اتنتج بالكامل'),fin.map(function(c){return h('div',null,h('span',{'data-noi18n':''},h('bdi',{dir:'ltr'},c.it.name)),h('span',{class:'num',dir:'ltr'},fq(c.prod)+' / '+fq(c.qty)))})))}
+  if(SW.act==='prod'){var fpd=prodDates(x.o.id),fin=x.rows.filter(function(c){return c.qty>0&&c.prod>=c.qty});
+    if(fin.length)out.push(h('div',{class:'sw-items sw-fin'},h('b',null,'✓ اتنتج بالكامل'),fin.map(function(c){return h('div',null,h('span',null,h('bdi',{dir:'ltr','data-noi18n':''},c.it.name),pdTag(fpd[c.it.id])),h('span',{class:'num',dir:'ltr'},fq(c.prod)+' / '+fq(c.qty)))})))}
   if(SW.err)out.push(h('div',{class:'msg sw-err',role:'alert'},SW.err));
   sum();out.push(btn);return out;
 }
@@ -3552,15 +3553,21 @@ function orderMoves(o){
   return L.sort(function(a,b){return b.d.localeCompare(a.d)||String(b.at).localeCompare(String(a.at))});
 }
 function lineNames(oid,ls){return (ls||[]).map(function(l){var t=itemName(oid,l.itemId);return (t==='؟'?'?':t)+' × '+fq(l.qty)}).join(', ')}
+/* production dates of every drawing of an order: {itemId: 'date' or 'first → last'} */
+function prodDates(oid){
+  var m={},out={};D.prod.forEach(function(r){if(r.orderId!==oid||r.type==='pack'||!r.date)return;(r.lines||[]).forEach(function(l){if(!(n(l.qty)>0))return;var e=m[l.itemId]||(m[l.itemId]=[r.date,r.date]);if(r.date<e[0])e[0]=r.date;if(r.date>e[1])e[1]=r.date})});
+  Object.keys(m).forEach(function(i){out[i]=m[i][0]===m[i][1]?fd(m[i][0]):fd(m[i][0])+' → '+fd(m[i][1])});return out;
+}
+function pdTag(t){return t?h('span',{class:'small-t pd'},h('span',null,'تاريخ الإنتاج'),': ',h('span',{class:'pd-d',dir:'ltr'},t)):null}
 /* what was recorded today on one order: every drawing with today's pieces and its total so far */
 function openDay(oid){
-  var o=orderOf(oid),x=V.by[oid];if(!o||!x)return;var by={};x.rows.forEach(function(c){by[c.it.id]=c});
+  var o=orderOf(oid),x=V.by[oid];if(!o||!x)return;var by={},pd=prodDates(oid);x.rows.forEach(function(c){by[c.it.id]=c});
   var L=orderMoves(o).filter(function(m){return m.d===today()}),kinds=[];L.forEach(function(m){var k=kinds.filter(function(z){return z.t===m.t})[0];if(!k)kinds.push(k={t:m.t,q:{},ids:[],who:[]});
     m.ls.forEach(function(l){if(k.q[l.itemId]==null){k.q[l.itemId]=0;k.ids.push(l.itemId)}k.q[l.itemId]=r3(k.q[l.itemId]+n(l.qty))});if(m.by&&k.who.indexOf(m.by)<0)k.who.push(m.by)});
   openModal('اتسجّل النهارده',h('div',{class:'dy'},h('div',{class:'sw-ot','data-noi18n':''},h('b',null,o.no),' ',h('span',null,[clientOf(o),pj(o)].filter(Boolean).join(' · '))),
     kinds.length?kinds.map(function(k){return h('section',null,h('h3',null,h('span',null,k.t),' ',h('span',{class:'num'},fq(k.ids.reduce(function(a,i){return a+k.q[i]},0))+' قطعة')),
       h('table',null,h('thead',null,h('tr',null,['الرسمة','النهارده','إجمالي المنتج'].map(function(t){return h('th',null,t)}))),h('tbody',null,k.ids.map(function(i){var c=by[i],nm=itemName(oid,i);
-        return h('tr',null,h('td',{'data-noi18n':''},h('bdi',{dir:'ltr'},nm==='؟'?'?':nm)),h('td',null,h('b',{class:'num'},fq(k.q[i]))),h('td',null,c?h('span',{class:'num',dir:'ltr'},fq(c.prod)+' / '+fq(c.qty)):'—',c&&c.qty>0&&c.prod>=c.qty?' ✓':''))}))),
+        return h('tr',null,h('td',null,h('bdi',{dir:'ltr','data-noi18n':''},nm==='؟'?'?':nm),pdTag(pd[i])),h('td',null,h('b',{class:'num'},fq(k.q[i]))),h('td',null,c?h('span',{class:'num',dir:'ltr'},fq(c.prod)+' / '+fq(c.qty)):'—',c&&c.qty>0&&c.prod>=c.qty?' ✓':''))}))),
       k.who.length?h('div',{class:'small-t'},h('span',null,'المسؤول'),': ',h('span',{'data-noi18n':''},k.who.join(', '))):null)}):h('div',{class:'small-t'},'لسه مفيش حاجة اتسجّلت النهارده.'),
     h('div',{class:'actions'},SHOP_ONLY&&!mayShow()?null:h('button',{class:'btn primary',type:'button',onclick:function(){closeModal();S.tab='show';showPick(oid)}},'👁 عرض الأوردر'),h('button',{class:'btn',type:'button',onclick:closeModal},'إغلاق'))));
 }
@@ -3586,6 +3593,7 @@ function vShow(){
   var dl2=D.deliv.filter(function(r){return r.orderId===o.id}).sort(function(a,b){return (b.date||'').localeCompare(a.date||'')}),pl=[];
   x.rows.forEach(function(c){c.plan.forEach(function(b){if(b.st!=='done')pl.push([b.date,c.it.name,b.qty-b.got,b.st])})});pl.sort(function(a,b){return (a[0]||'9').localeCompare(b[0]||'9')});
   var fs=docsOf(o.id).filter(function(d){return d.kind==='order'||d.kind==='drawing'||d.kind==='dn'});
+  var pdt=prodDates(o.id);
   body=h('div',{class:'vo'},
     h('section',{class:'panelbox vo-h'},h('div',{class:'vo-no'},h('b',{'data-noi18n':''},o.no),' ',dTag(o),' ',pill(x.st),priFlag(o)),h('div',{class:'vo-pj','data-noi18n':''},[clientOf(o),pj(o)].filter(Boolean).join(' · ')||'—'),
       h('div',{class:'small-t'},last?'آخر حركة '+fd(last):'لسه مفيش حركة متسجّلة')),
@@ -3593,7 +3601,7 @@ function vShow(){
     h('section',{class:'panelbox vo-w'},h('h2',{class:'sec'},'وصل لفين'),h('ol',{class:'vo-s'},steps.map(function(s){return h('li',{class:s[2]},h('span',{class:'vo-i','aria-hidden':'true'},s[2]==='done'?'✓':s[0]),h('b',null,s[1]),h('span',{class:'num'},s[3]),h('span',{class:'vo-l'},s[2]==='done'?'خلص':(s[2]==='now'?'شغال':'لسه')))})),
       warn.length?h('div',{class:'vo-warn'},warn.map(function(t){return h('div',null,'⚠ '+t)})):null),
     h('section',{class:'panelbox vo-w'},h('h2',{class:'sec'},'القطع'),h('div',{class:'vo-n'},[['المطلوب',x.t.qty],['اتنتج',dbProd(x)],[gx(o,'عند الجلفنة'),x.t.out],['جاهز للتسليم',x.t.ready],['اتسلّم',dbDeliv(x)],['المتبقي',dbLeft(x)]].filter(function(w,i){return i!==2||!isBr(o)||x.t.sent>0}).map(function(c){return h('div',null,h('span',{class:'small-t'},c[0]),h('b',{class:'num'},fq(c[1])))})),
-      h('div',{class:'vo-r'},x.rows.map(function(c){var d=Math.min(c.deliv,c.qty),p=Math.min(Math.max(c.prod,c.deliv),c.qty);return h('div',{class:p>=c.qty&&c.qty>0?'all':(p>0?'some':'')},h('b',{'data-noi18n':''},h('bdi',{dir:'ltr'},c.it.name)),h('div',{class:'vo-b'},voBar('اتنتج',p,c.qty,'prod'),voBar('اتسلّم',d,c.qty,'ready')))}))),
+      h('div',{class:'vo-r'},x.rows.map(function(c){var d=Math.min(c.deliv,c.qty),p=Math.min(Math.max(c.prod,c.deliv),c.qty);return h('div',{class:p>=c.qty&&c.qty>0?'all':(p>0?'some':'')},h('b',{'data-noi18n':''},h('bdi',{dir:'ltr'},c.it.name)),h('div',{class:'vo-b'},voBar('اتنتج',p,c.qty,'prod'),voBar('اتسلّم',d,c.qty,'ready')),pdTag(pdt[c.it.id]))}))),
     moveCard(o),
     h('section',{class:'panelbox'},h('h2',{class:'sec'},'التسليمات'),dl2.map(function(r){var ds=noteDocs(r);return h('div',{class:'vo-d'},h('span',{class:'num'},fd(r.date)),h('b',{class:'num'},fq(sumLines(r.lines))+' قطعة'),h('span',{class:'small-t','data-noi18n':''},r.no||''),ds.length?h('button',{class:'btn small',type:'button',onclick:function(){viewDoc(ds[0])}},'📄 الإذن'):null)}),
       pl.slice(0,12).map(function(p){return h('div',{class:'vo-d'},h('span',{class:'num'},fd(p[0])),h('b',{class:'num'},fq(p[2])+' قطعة'),h('span',{class:'small-t','data-noi18n':''},p[1]),flag(p[3]==='late'?'متأخرة':'جاية',p[3]==='late'?'late':'soon'))}),
@@ -5523,7 +5531,7 @@ Object.assign(FULL,{"⏳ جاري حفظ الأوردر": "⏳ Saving order", "�
 Object.assign(FULL,{"👁 عرض الأوردر": "👁 Order view", "مفيش أوردر بالرقم أو الاسم ده": "No order with this number or name", "اكتب رقم الأوردر وشوف وصل لفين": "Type an order number to see where it is", "وصل لفين": "Progress", "التسليمات": "Deliveries", "لسه مفيش تسليمات.": "No deliveries yet.", "مفيش ملفات.": "No files.", "📄 الإذن": "📄 Note", "لسه مفيش حركة متسجّلة": "No movement recorded yet", "لسه مفيش ميعاد تسليم متحدد": "No delivery date set yet", "التسليم النهارده": "Delivery is today", "الأوردر مقفول": "The order is closed", "الأوردر اتسجّل": "Order received", "خلص": "Done", "شغال": "In progress", "لسه": "Pending", "مشاهدة بس: عرض الأوردر (لمدراء المشاريع)": "View only: order view (for project managers)"});
 Object.assign(FULL,{"الأوردرات لسه بتتحمّل. استنى ثواني وجرّب تاني.":"Orders are still loading. Wait a few seconds and try again."});
 Object.assign(FULL,{"عرض الأوردر":"Order view","تسجيل الورشة":"Workshop"});
-Object.assign(FULL,{"الحركات":"Movements","النهارده":"Today","إجمالي المنتج":"Total produced","✓ اتنتج بالكامل":"✓ Fully produced","اتنتج":"Produced","اتسلّم":"Delivered"});
+Object.assign(FULL,{"الحركات":"Movements","النهارده":"Today","إجمالي المنتج":"Total produced","تاريخ الإنتاج":"Production date","✓ اتنتج بالكامل":"✓ Fully produced","اتنتج":"Produced","اتسلّم":"Delivered"});
 Object.assign(FULL,{"براكت":"Bracket","القسم":"Division","مسؤول القسم":"Section head","راح البودر كوتنج":"Sent to powder coating","رجع من البودر كوتنج":"Back from powder coating","براكت · لو الأوردر محتاج":"Bracket · only if the order needs it","قطعة بره":"pcs out","قطعة لسه في البودر كوتنج. سجّل رجوعها الأول.":"pcs are still at powder coating. Record their return first.","مصنع البودر (اختياري)":"Powder coating plant (optional)","🎨 إرسال للبودر (براكت)":"🎨 Send to powder coating (bracket)","🎨 إرسال للبودر: اختار الأوردر":"🎨 Send to powder coating: choose the order","🎨 إرسال للبودر:":"🎨 Send to powder coating:","🎨 عند البودر دلوقتي:":"🎨 At powder coating now:","+ بودر كوتنج":"+ Powder coating","🎨 راح البودر":"🎨 Sent to powder coating","↩ رجع من البودر":"↩ Back from powder coating","البراكت مالوش جلفنة. لو محتاج يروح بره، استخدم زرار «راح البودر كوتنج».":"Bracket orders do not go to galvanizing. If pieces must go out, use the “Sent to powder coating” button."});
 Object.assign(FULL,{"← رجوع":"← Back"});
 Object.assign(FULL,{"🌐 ترجم": "🌐 Translate", "🌐 عربي ← إنجليزي": "🌐 Arabic → English", "جاري الترجمة...": "Translating...", "الترجمة مش متاحة على الجهاز ده دلوقتي.": "Translation is not available on this device now.", "الرسالة اتبعتت من غير ترجمة. الترجمة مش متاحة على الجهاز ده دلوقتي.": "The message was sent without a translation. Translation is not available on this device now.", "اللي تكتبه بالعربي يظهر بالإنجليزي للكل، والعربي تحته": "What you write in Arabic shows in English for everybody, with the Arabic under it"});
