@@ -99,21 +99,21 @@
     var head, cols, body, foot = '', blank = '';
     if (manual) {
       // The galvanizing columns are always there to fill in; a row gets "—" only when its finish is set and is not galvanizing.
-      anyGv = true;
+      anyGv = r.div !== 'bracket' || anyGv;
       // Follow-up copy: each progress box lists the recorded entries (qty · date) and leaves lines to write the next ones.
       head = '<tr>' + th('#', '', '3.5%') + th('Drawing', 'الرسمة') + th('Finish', 'التشطيب', '8%') + th('Qty', 'المطلوب', '5.5%') +
-        th('Produced', 'جهز / اتنتج', '10%') + (anyGv ? th('Sent Galv.', 'راح جلفنة', '10%') + th('Back', 'رجع', '9%') : '') +
+        th('Produced', 'جهز / اتنتج', '10%') + (anyGv ? (r.div === 'bracket' ? th('Sent Powder', 'راح بودر', '10%') : th('Sent Galv.', 'راح جلفنة', '10%')) + th('Back', 'رجع', '9%') : '') +
         th('Delivered', 'اتسلّم', '10%') + th('Left', 'باقي', '6%') + th('Delivery date', 'ميعاد تسليم الباقي', '13%') + th('Notes', 'ملاحظة', '7%') + '</tr>';
       cols = anyGv ? 11 : 9;
       body = r.rows.map(function (c, i) {
         return '<tr class="w"><td class="c">' + (i + 1) + '</td><td>' + esc(c.name) + '</td><td class="c">' + esc(finEn(c)) + '</td><td class="c b">' + num(c.qty) +
-          '</td>' + slot2(c.ev && c.ev.prod, c.qty) + (c.gv || !c.finish ? slot2(c.ev && c.ev.sent, c.qty) + slot2(c.ev && c.ev.ret, c.qty) : '<td class="c na">—</td><td class="c na">—</td>') +
+          '</td>' + slot2(c.ev && c.ev.prod, c.qty) + (!anyGv ? '' : c.gv || !c.finish ? slot2(c.ev && c.ev.sent, c.qty) + slot2(c.ev && c.ev.ret, c.qty) : '<td class="c na">—</td><td class="c na">—</td>') +
           slot2(c.ev && c.ev.deliv, c.qty) + leftCell(c) + planCell(c, r.locked) + '<td></td></tr>';
       }).join('');
-      for (var k = 0; k < 3; k++) blank += '<tr class="w blank">' + new Array(5).join('<td></td>') + new Array(5).join(slot2([], 1)) + leftCell(null) + planCell(null) + '<td></td></tr>';
+      for (var k = 0; k < 3; k++) blank += '<tr class="w blank">' + new Array(5).join('<td></td>') + new Array(anyGv ? 5 : 3).join(slot2([], 1)) + leftCell(null) + planCell(null) + '<td></td></tr>';
     } else {
       head = '<tr>' + th('#', '', '4%') + th('Drawing', 'الرسمة') + th('Finish', 'التشطيب', '10%') + th('Order Qty', 'المطلوب', '8%') +
-        th('Produced', 'اتنتج', '8%') + (anyGv ? th('At Galv.', 'عند الجلفنة', '8%') + th('Back', 'راجع', '7%') : '') +
+        th('Produced', 'اتنتج', '8%') + (anyGv ? (r.div === 'bracket' ? th('At Powder', 'عند البودر', '8%') : th('At Galv.', 'عند الجلفنة', '8%')) + th('Back', 'راجع', '7%') : '') +
         th('Delivered', 'اتسلّم', '8%') + th('Ready', 'جاهز', '7%') + th('Left to deliver', 'متبقي تسليم', '9%') + '</tr>';
       cols = anyGv ? 10 : 8;
       var t = { qty: 0, prod: 0, out: 0, ret: 0, deliv: 0, ready: 0, remain: 0 };
