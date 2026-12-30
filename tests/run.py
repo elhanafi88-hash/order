@@ -45,7 +45,7 @@ STUB = """window.mkdb=function(D,opt){opt=opt||{};var st={};Object.keys(D).forEa
  W.emit=c=>{(L[c]||[]).forEach(f=>f({docs:Object.keys(st[c]||{}).map(i=>({id:i,data:()=>JSON.parse(JSON.stringify(st[c][i]))}))}))};
  W.db={collection:c=>({onSnapshot:(cb)=>{(L[c]=L[c]||[]).push(cb);setTimeout(()=>W.emit(c),5);return()=>{}}}),
  doc:p=>{var [c,i]=p.split('/');return{set:async(d,o)=>{W.sets.push([p,o&&o.expect]);await wait();if(W.before){var r=W.before(c,i,d,o);if(r instanceof Error)throw r;if(r&&r.then)await r}
-   st[c]=st[c]||{};if(o&&'expect' in o&&o.expect!==undefined){var cur=st[c][i];if(!cur||(cur.updatedAt||'')!==(o.expect||'')){var e=new Error('c');e.code='conflict';throw e}}
+   st[c]=st[c]||{};if(o&&'expect' in o&&o.expect!==undefined){var cur=st[c][i];if(o.expect===null?cur:(!cur||(cur.updatedAt||'')!==(o.expect||''))){var e=new Error('c');e.code='conflict';throw e}}
    st[c][i]=JSON.parse(JSON.stringify(d));if(!W.noEmit)setTimeout(()=>W.emit(c),1)},
   get:async()=>{await wait();if(W.getFail)throw new Error('offline');return st[c]&&st[c][i]?Object.assign({id:i},JSON.parse(JSON.stringify(st[c][i]))):null},delete:async()=>{delete st[c][i]}}}};return W.db}"""
 def shared(br, base, d=None):
