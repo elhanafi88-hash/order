@@ -363,7 +363,7 @@ tr.og td.oh.click:nth-child(2){min-width:170px}
 .sw-fin{margin-top:16px;padding:10px 12px;border:1px solid var(--line);border-radius:10px;background:color-mix(in srgb,var(--s-ready) 9%,transparent)} .sw-fin>div{display:flex;justify-content:space-between;gap:10px;padding:6px 0} .sw-fin span:first-child{min-width:0;overflow-wrap:anywhere} .sw-fin>div>.num{white-space:nowrap;flex:none} .vo-d>*{min-width:0;overflow-wrap:anywhere}
 .sw-day,.sw-hd,.sw-q,.sw-list,.sw-items,.sw-ot,.sw-save,.sw-ok,.sw-err{max-width:640px;margin-inline:auto} .sw-day{margin-top:16px}
 .sw-ok{background:color-mix(in srgb,var(--ok) 16%,var(--surface));border:1px solid var(--ok);border-radius:10px;padding:14px;margin-bottom:12px;font-size:16px}
-.sw-l{display:grid;grid-template-columns:1fr auto 90px;gap:10px;align-items:center;padding:8px 0;border-bottom:1px solid var(--line)} .sw-l .num{text-align:end} button.sw-l{width:100%;border-width:0 0 1px;background:none;color:inherit;font:inherit;text-align:start;cursor:pointer} .sw-ln{grid-column:1/-1;text-align:start;overflow-wrap:anywhere}
+.sw-l{display:grid;grid-template-columns:1fr auto 90px;gap:10px;align-items:center;padding:8px 0;border-bottom:1px solid var(--line)} .sw-l .num{text-align:end} button.sw-l{width:100%;border-width:0 0 1px;background:none;color:inherit;font:inherit;text-align:start;cursor:pointer} .sw-no{grid-column:1/-1;text-align:start} .no-t{overflow-wrap:anywhere} .no-t b{unicode-bidi:isolate;color:var(--ink)} .sw-ln{grid-column:1/-1;text-align:start;overflow-wrap:anywhere}
 .sw-hd{display:flex;align-items:center;gap:12px;border-bottom:4px solid var(--c);padding-bottom:10px;margin-bottom:12px;font-size:20px} .sw-hd .btn{min-height:46px}
 .sw-q{display:block;width:100%;min-height:50px;font-size:18px} .sw-list{display:flex;flex-direction:column;gap:8px;margin-top:12px}
 .sw-o{display:flex;justify-content:space-between;align-items:center;gap:12px;width:100%;min-height:64px;padding:10px 14px;border:1px solid var(--line);border-radius:10px;background:var(--surface);color:var(--ink);text-align:start;cursor:pointer}
@@ -3133,10 +3133,10 @@ function spBar(){
 }
 /* one line per record of the period, newest day first */
 function spList(r,ok){
-  var L=[];function put(k,o,d,ls,t,at){if(o&&d&&(!r||d>=r[0]&&d<=r[1])&&(!ok||ok(k,o)))L.push({d:d,at:String(at||''),t:t,o:o,q:sumLines(ls),ls:ls})}
+  var L=[];function put(k,o,d,ls,t,at,no){if(o&&d&&(!r||d>=r[0]&&d<=r[1])&&(!ok||ok(k,o)))L.push({d:d,at:String(at||''),t:t,o:o,q:sumLines(ls),ls:ls,no:String(no||'').trim()})}
   D.prod.forEach(function(x){if(x.type!=='pack')put('prod',orderOf(x.orderId),x.date,x.lines,'إنتاج',x.createdAt)});
-  D.galv.forEach(function(x){var o=orderOf(x.orderId);if(!o)return;put('galv',o,x.date,x.lines,gx(o,'راح الجلفنة'),x.createdAt);(x.returns||[]).forEach(function(y){put('ret',o,y.date,y.lines,gx(o,'رجع من الجلفنة'),y.at||x.createdAt)})});
-  D.deliv.forEach(function(x){put('deliv',orderOf(x.orderId),x.date,x.lines,'تسليم',x.createdAt)});
+  D.galv.forEach(function(x){var o=orderOf(x.orderId);if(!o)return;put('galv',o,x.date,x.lines,gx(o,'راح الجلفنة'),x.createdAt,x.dn);(x.returns||[]).forEach(function(y){put('ret',o,y.date,y.lines,gx(o,'رجع من الجلفنة'),y.at||x.createdAt,x.dn)})});
+  D.deliv.forEach(function(x){put('deliv',orderOf(x.orderId),x.date,x.lines,'تسليم',x.createdAt,x.no)});
   return L.sort(function(a,b){return b.d.localeCompare(a.d)||b.at.localeCompare(a.at)});
 }
 function spTotals(L){var T={},K=[];L.forEach(function(l){if(T[l.t]==null){T[l.t]=0;K.push(l.t)}T[l.t]=r3(T[l.t]+l.q)});return h('div',{class:'sp-t'},K.map(function(k){return h('span',null,h('span',null,k),' ',h('b',{class:'num'},fq(T[k])))}))}
@@ -3146,7 +3146,7 @@ function spCard(){
   return h('section',{class:'panelbox sw-day',id:'sw-rec'},h('h2',{class:'sec'},act?h('span',null,'📜 ',h('span',null,SPN[spKey()]),oid?h('span',{'data-noi18n':''},' · '+orderOf(oid).no):null):tdy?'اتسجّل النهارده':'اللي اتسجّل'),oid?null:spBar(),
     L.length?spTotals(L):h('div',{class:'small-t'},oid?'لسه مفيش حاجة اتسجّلت على الأوردر ده هنا.':tdy?'لسه مفيش حاجة اتسجّلت النهارده.':'مفيش حاجة اتسجّلت في الفترة دي.'),
     L.slice(0,MX).map(function(l){var hd=null;if(many&&l.d!==last){last=l.d;hd=h('h3',{class:'sp-h num'},fd(l.d))}
-      return [hd,h('button',{class:'sw-l',type:'button',onclick:function(){openDay(l.o.id,[l.d,l.d])}},h('span',null,l.t),h('span',null,h('b',{'data-noi18n':''},l.o.no),' ',dTag(l.o)),h('span',{class:'num',dir:'auto'},fq(l.q)+' قطعة'),h('span',{class:'small-t sw-ln','data-noi18n':'',dir:'ltr'},lineNames(l.o.id,l.ls)))]}),
+      return [hd,h('button',{class:'sw-l',type:'button',onclick:function(){openDay(l.o.id,[l.d,l.d])}},h('span',null,l.t),h('span',null,h('b',{'data-noi18n':''},l.o.no),' ',dTag(l.o)),h('span',{class:'num',dir:'auto'},fq(l.q)+' قطعة'),l.no?h('span',{class:'sw-no'},noTag(l.no)):null,h('span',{class:'small-t sw-ln','data-noi18n':'',dir:'ltr'},lineNames(l.o.id,l.ls)))]}),
     L.length>MX?h('div',{class:'small-t'},'القايمة طويلة. صغّر الفترة عشان تشوف الباقي.'):null,
     L.length?h('div',{class:'small-t'},'لو في رقم غلط، كلّم المدير يصلّحه.'):null);
 }
@@ -3584,12 +3584,14 @@ function showText(x,lang){var o=x.o,w=showWhen(x),en=(lang||uiLang())==='en',T=f
 function voBar(t,a,q,col){return h('div',null,h('span',{class:'small-t'},t),h('div',{class:'prog'},h('i',{style:'width:'+dbPct(a,q)+'%;background:var(--s-'+col+')'})),h('span',{class:'num',dir:'ltr'},fq(a)+' / '+fq(q)))}
 /* every production / sending / return / delivery record of an order, newest first: {d:date, at, t:label, ls:lines, by} */
 function orderMoves(o){
-  var L=[];function put(r,d,ls,t,by,at){if((ls||[]).length)L.push({d:d||'',at:at||r.createdAt||'',t:t,ls:ls,by:by||''})}
+  var L=[];function put(r,d,ls,t,by,at,no){if((ls||[]).length)L.push({d:d||'',at:at||r.createdAt||'',t:t,ls:ls,by:by||'',no:String(no||'').trim()})}
   D.prod.forEach(function(r){if(r.orderId===o.id&&r.type!=='pack')put(r,r.date,r.lines,'إنتاج',r.by)});
-  D.galv.forEach(function(r){if(r.orderId!==o.id)return;put(r,r.date,r.lines,gx(o,'راح الجلفنة'),r.by);(r.returns||[]).forEach(function(y,i){/* a return keeps no time: list it after its sending, in the order recorded */var c=r.createdAt||'';put(r,y.date,y.lines,gx(o,'رجع من الجلفنة'),y.by,y.at||((c.slice(0,10)===y.date?c:y.date||'')+'~'+String(i).padStart(3,'0')))})});
-  D.deliv.forEach(function(r){if(r.orderId===o.id)put(r,r.date,r.lines,'تسليم',r.by)});
+  D.galv.forEach(function(r){if(r.orderId!==o.id)return;put(r,r.date,r.lines,gx(o,'راح الجلفنة'),r.by,'',r.dn);(r.returns||[]).forEach(function(y,i){/* a return keeps no time: list it after its sending, in the order recorded */var c=r.createdAt||'';put(r,y.date,y.lines,gx(o,'رجع من الجلفنة'),y.by,y.at||((c.slice(0,10)===y.date?c:y.date||'')+'~'+String(i).padStart(3,'0')),r.dn)})});
+  D.deliv.forEach(function(r){if(r.orderId===o.id)put(r,r.date,r.lines,'تسليم',r.by,'',r.no)});
   return L.sort(function(a,b){return b.d.localeCompare(a.d)||String(b.at).localeCompare(String(a.at))});
 }
+/* the number of the delivery / galvanizing note of a record */
+function noTag(no){return no?h('span',{class:'small-t no-t'},h('span',null,'رقم الإذن'),' ',h('b',{'data-noi18n':'',dir:'ltr'},no)):null}
 function lineNames(oid,ls){return (ls||[]).map(function(l){var t=itemName(oid,l.itemId);return (t==='؟'?'?':t)+' × '+fq(l.qty)}).join(', ')}
 /* production dates of every drawing of an order: {itemId: 'date' or 'first → last'} */
 function prodDates(oid){
@@ -3601,10 +3603,10 @@ function pdTag(t){return t?h('span',{class:'small-t pd'},h('span',null,'تاري
 function openDay(oid,r){
   r=r||[today(),today()];var one=r[0]===r[1],tdy=one&&r[0]===today();
   var o=orderOf(oid),x=V.by[oid];if(!o||!x)return;var by={},pd=prodDates(oid);x.rows.forEach(function(c){by[c.it.id]=c});
-  var L=orderMoves(o).filter(function(m){return m.d>=r[0]&&m.d<=r[1]}),kinds=[];L.forEach(function(m){var k=kinds.filter(function(z){return z.t===m.t})[0];if(!k)kinds.push(k={t:m.t,q:{},ids:[],who:[]});
-    m.ls.forEach(function(l){if(k.q[l.itemId]==null){k.q[l.itemId]=0;k.ids.push(l.itemId)}k.q[l.itemId]=r3(k.q[l.itemId]+n(l.qty))});if(m.by&&k.who.indexOf(m.by)<0)k.who.push(m.by)});
+  var L=orderMoves(o).filter(function(m){return m.d>=r[0]&&m.d<=r[1]}),kinds=[];L.forEach(function(m){var k=kinds.filter(function(z){return z.t===m.t})[0];if(!k)kinds.push(k={t:m.t,q:{},ids:[],who:[],nos:[]});
+    m.ls.forEach(function(l){if(k.q[l.itemId]==null){k.q[l.itemId]=0;k.ids.push(l.itemId)}k.q[l.itemId]=r3(k.q[l.itemId]+n(l.qty))});if(m.by&&k.who.indexOf(m.by)<0)k.who.push(m.by);if(m.no&&k.nos.indexOf(m.no)<0)k.nos.push(m.no)});
   openModal(tdy?'اتسجّل النهارده':'اللي اتسجّل',h('div',{class:'dy'},tdy?null:h('div',{class:'small-t'},h('span',{class:'num',dir:'ltr'},one?fd(r[0]):fd(r[0])+' → '+fd(r[1]))),h('div',{class:'sw-ot','data-noi18n':''},h('b',null,o.no),' ',h('span',null,[clientOf(o),pj(o)].filter(Boolean).join(' · '))),
-    kinds.length?kinds.map(function(k){return h('section',null,h('h3',null,h('span',null,k.t),' ',h('span',{class:'num'},fq(k.ids.reduce(function(a,i){return a+k.q[i]},0))+' قطعة')),
+    kinds.length?kinds.map(function(k){return h('section',null,h('h3',null,h('span',null,k.t),' ',h('span',{class:'num'},fq(k.ids.reduce(function(a,i){return a+k.q[i]},0))+' قطعة')),noTag(k.nos.join(', ')),
       h('table',null,h('thead',null,h('tr',null,['الرسمة',tdy?'النهارده':'العدد','إجمالي المنتج'].map(function(t){return h('th',null,t)}))),h('tbody',null,k.ids.map(function(i){var c=by[i],nm=itemName(oid,i);
         return h('tr',null,h('td',null,h('bdi',{dir:'ltr','data-noi18n':''},nm==='؟'?'?':nm),pdTag(pd[i])),h('td',null,h('b',{class:'num'},fq(k.q[i]))),h('td',null,c?h('span',{class:'num',dir:'ltr'},fq(c.prod)+' / '+fq(c.qty)):'—',c&&c.qty>0&&c.prod>=c.qty?' ✓':''))}))),
       k.who.length?h('div',{class:'small-t'},h('span',null,'المسؤول'),': ',h('span',{'data-noi18n':''},k.who.join(', '))):null)}):h('div',{class:'small-t'},tdy?'لسه مفيش حاجة اتسجّلت النهارده.':'مفيش حاجة اتسجّلت في الفترة دي.'),
@@ -3612,7 +3614,7 @@ function openDay(oid,r){
 }
 function moveCard(o){
   var L=orderMoves(o);
-  return h('section',{class:'panelbox vo-w'},h('h2',{class:'sec'},'الحركات'),L.length?L.map(function(m){return h('div',{class:'vo-d'},h('span',{class:'num'},fd(m.d)),h('b',null,m.t),h('span',{class:'num'},fq(sumLines(m.ls))+' قطعة'),h('span',{'data-noi18n':'',dir:'ltr'},lineNames(o.id,m.ls)),m.by?h('span',{class:'small-t','data-noi18n':''},m.by):null)}):h('div',{class:'small-t'},'لسه مفيش حركة متسجّلة'));
+  return h('section',{class:'panelbox vo-w'},h('h2',{class:'sec'},'الحركات'),L.length?L.map(function(m){return h('div',{class:'vo-d'},h('span',{class:'num'},fd(m.d)),h('b',null,m.t),h('span',{class:'num'},fq(sumLines(m.ls))+' قطعة'),noTag(m.no),h('span',{'data-noi18n':'',dir:'ltr'},lineNames(o.id,m.ls)),m.by?h('span',{class:'small-t','data-noi18n':''},m.by):null)}):h('div',{class:'small-t'},'لسه مفيش حركة متسجّلة'));
 }
 function vShow(){
   if(S.voh){var ho=orderByNo(S.voh)||D.orders.filter(function(o){return o.no===S.voh})[0];if(ho){S.vo=ho.id;S.voh=''}}
