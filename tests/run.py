@@ -139,6 +139,8 @@ def run(br, base):
     d['prod'].append({'id': 'pzf', 'orderId': 'zf', 'date': day(1), 'type': 'prod', 'lines': [{'itemId': it, 'qty': 3}]})
     p = Page(br, base, d=d); p.e("S.tab='shop';DVP='all';swReset('prod');render()"); p.p.fill('#sw-q', '4100')
     check('a fully produced order says so', 'اتنتج بالكامل' in p.p.locator('.sw-list').inner_text(), p.p.locator('.sw-list').inner_text()); p.close()
+    d['orders'][-1]['status'] = 'hold'; p = Page(br, base, d=d); p.e("S.tab='shop';DVP='all';swReset('prod');render()"); p.p.fill('#sw-q', '4100')
+    check('an order on hold is not called fully produced', 'اتنتج بالكامل' not in p.p.locator('.sw-list').inner_text()); p.close()
     # early warning and daily recording
     p = Page(br, base)
     check('order close to its date and not ready is flagged', p.e("V.by.s2.attn.some(a=>a[0]==='risk')") and not p.e("V.by.s1.attn.some(a=>a[0]==='risk')"))
