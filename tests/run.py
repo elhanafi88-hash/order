@@ -116,6 +116,13 @@ def run(br, base):
     check('shared: finish set by somebody else is not replaced', [i['finish'] for i in r['o']['s9']['items']] == ['none', 'none'] and not r['msg'], r)
     r = go("()=>{W.st.mats.m1.expected='2030-01-01';W.st.mats.m1.updatedAt='q';W.emit('mats')}", None, lambda p: (p.e("FM.m='mat';render()"), p.p.fill('.fm-h input', day(-5))))
     check('shared: arrival date set by somebody else is not replaced', r['m']['m1']['expected'] == '2030-01-01' and not r['msg'], r)
+    # the answer comes after the waiting stopped, and more was typed meanwhile
+    p = shared(br, base); p.p.fill('[aria-label="العميل 3003"]', 'NEWCO'); p.p.evaluate("()=>{W.before=(c,i)=>c=='orders'?new Promise(r=>W.go=r):null}")
+    p.e("window.__st=setTimeout;window.setTimeout=function(f,t){return window.__st(f,t===20000?300:t)}"); p.p.click('.fm-sv'); p.p.wait_for_timeout(900)
+    check('shared: no answer frees the sheet', not p.e('FM.busy') and p.e('fmDirty()') == 1 and p.e('FM.bad') != '')
+    p.p.fill('[aria-label="ميعاد التسليم 3003"]', day(-8)); p.p.evaluate('()=>{W.before=null;W.go()}'); p.p.wait_for_timeout(500)
+    check('shared: a late answer keeps what was typed after it', p.p.evaluate('W.st.orders.s3.client') == 'NEWCO' and p.e('FM.v.s3.due') == day(-8) and p.e('FM.v.s3.client') is None and p.e('FM.bad') == '', p.e('[FM.v,FM.bad,FM.msg]'))
+    p.close()
     # every division button filters its own sheet
     p = Page(br, base)
     for t in ('schedule', 'tracking', 'attention', 'fill'):

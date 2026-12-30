@@ -3584,7 +3584,7 @@ function fmSave(){
   Object.keys(FM.mv).forEach(function(id){if(fmDateBad(FM.mv[id]))FM.bad='فيه تاريخ وصول مش مظبوط. راجعه.'});
   if(FM.bad){render();return}
   compute();
-  Object.keys(FM.v).forEach(function(id){jobs.push(function(){return fmOne(id,FM.v[id],Q,0)})});
+  Object.keys(FM.v).forEach(function(id){jobs.push(function(){return fmOne(id,FM.v[id]&&Object.assign({},FM.v[id]),Q,0)})});
   Object.keys(FM.mv).forEach(function(id){jobs.push(function(){return fmMat(id,FM.mv[id],Q,0)})});
   FM.busy=true;FM.at='0 / '+jobs.length;render();BULK=!usingDb;
   /* no answer for 20 seconds = no internet: stop waiting, what was typed stays */
@@ -3592,7 +3592,7 @@ function fmSave(){
   var p=Promise.resolve();jobs.forEach(function(j,i){p=p.then(function(){if(stop){Q.fail++;return}return wait(j()).then(function(ok){if(!ok)Q.fail++;FM.at=(i+1)+' / '+jobs.length;var b=document.querySelector('.fm-sv');if(b)b.textContent='جاري الحفظ... '+FM.at})})});
   p.then(function(){FM.busy=false;endBulk();function names(m){return Object.keys(m).join(', ')}
     FM.msg=Q.ok?'✓ اتحفظ '+Q.ok+' تعديل.':'';
-    FM.bad=[Q.fail?'فيه '+Q.fail+' ما اتحفظش. لسه مكتوب قدامك، جرّب تحفظ تاني.':'',names(Q.other)?'اتساب زي ما هو لأن حد تاني كتبه قبلك: '+names(Q.other)+'.':'',names(Q.shut)?'ما اتحفظش لأن الأوردر اتقفل أو اتلغى أو اتمسح: '+names(Q.shut)+'.':'',names(Q.went)?'فيه رسومات اتسلّم منها قطع، فما اتغيّرتش لجلفنة. راجعها من الأوردر: '+names(Q.went)+'.':''].filter(Boolean).join(' ');
+    FM.bad=[Q.fail?'فيه '+Math.max(1,fmDirty())+' ما اتحفظش. لسه مكتوب قدامك، جرّب تحفظ تاني.':'',names(Q.other)?'اتساب زي ما هو لأن حد تاني كتبه قبلك: '+names(Q.other)+'.':'',names(Q.shut)?'ما اتحفظش لأن الأوردر اتقفل أو اتلغى أو اتمسح: '+names(Q.shut)+'.':'',names(Q.went)?'فيه رسومات اتسلّم منها قطع، فما اتغيّرتش لجلفنة. راجعها من الأوردر: '+names(Q.went)+'.':''].filter(Boolean).join(' ');
     if(S.tab==='fill')render()});
 }
 /* the write goes on the newest copy; when somebody else saved in between it is tried again on their copy */
@@ -3600,10 +3600,12 @@ function fmWrite(col,cur,nw,again,tries,done){
   return new Promise(function(res){
     onSaved(persist(col,nw,{expect:cur.updatedAt||'',retry:tries<3?function(){res(again(tries+1))}:null,fail:function(){res(false)}}),function(ok){if(ok===null)return;if(ok){if(usingDb)localPut(col,nw);done()}res(!!ok)})});
 }
+/* an answer that came after the waiting stopped: the old "not saved" message is no longer true */
+function fmLate(){if(!FM.busy){FM.bad='';FM.msg='✓ اتحفظ.'}}
 function fmShut(o){return !o||isLocked(o)||o.status==='cancel'}
 function fmOne(id,v,Q,tries){
   if(!v)return Promise.resolve(true);
-  var cur=D.orders.filter(function(o){return o.id===id})[0],drop=function(){if(FM.v[id]===v)delete FM.v[id]};
+  var cur=D.orders.filter(function(o){return o.id===id})[0],drop=function(){/* only the boxes of this save: something typed after it stays */var w=FM.v[id];if(!w)return;['due','client','fin'].forEach(function(k){if(w[k]===v[k])delete w[k]});if(!w.due&&!w.client&&!w.fin)delete FM.v[id]};
   if(fmShut(cur)){Q.shut[cur?cur.no:(v.no||'؟')]=1;drop();return Promise.resolve(true)}
   var ob=Object.assign({},cur),ch=0,other=0,went=0,sure=false;
   if(v.due){if(!cur.due){ob.due=v.due;ch++}else if(cur.due!==v.due)other=1}
@@ -3611,10 +3613,10 @@ function fmOne(id,v,Q,tries){
   if(v.fin){/* only the drawings that were asked about, and only while their finish is still what was on the screen */
     var A=agg()[id]||{},u={},k=0;(cur.items||[]).forEach(function(i){if(!(i.id in (v.ask||{})))return;if(finOf(i)!==v.ask[i.id]){if(finOf(i)!==v.fin)other=1;return}
       if(v.fin==='galv'&&n((A[i.id]||{}).deliv)>0){went=1;return}u[i.id]=1;k++});
-    if(k){ob.items=(cur.items||[]).map(function(i){return u[i.id]?Object.assign({},i,{finish:v.fin}):i});sure=v.fin==='none';if(sure)ob.finOk=(Array.isArray(cur.finOk)?cur.finOk:[]).filter(function(i){return !u[i]}).concat(Object.keys(u));ch++}}
+    if(k){ob.items=(cur.items||[]).map(function(i){return u[i.id]?Object.assign({},i,{finish:v.fin}):i});sure=v.fin==='none';if(sure)ob.finOk=ob.items.filter(function(i){return finOf(i)==='none'}).map(function(i){return i.id});ch++}}
   function note(){if(other)Q.other[cur.no]=1;if(went)Q.went[cur.no]=1}
   if(!ch){note();drop();return Promise.resolve(true)}
-  return fmWrite('orders',cur,ob,function(t){return fmOne(id,v,Q,t)},tries,function(){note();Q.ok+=ch;logOrder(cur,ob,'كمّل الناقص',sure?['اتأكد إن الأوردر بدون تشطيب']:[]);drop()});
+  return fmWrite('orders',cur,ob,function(t){return fmOne(id,v,Q,t)},tries,function(){note();Q.ok+=ch;fmLate();logOrder(cur,ob,'كمّل الناقص',sure?['اتأكد إن الأوردر بدون تشطيب']:[]);drop()});
 }
 function fmMat(id,d,Q,tries){
   if(!d)return Promise.resolve(true);
@@ -3623,7 +3625,7 @@ function fmMat(id,d,Q,tries){
   if((cur.expected||'')===d){drop();return Promise.resolve(true)}
   if(FM.redo[id]!==undefined&&(cur.expected||'')!==FM.redo[id]){Q.other[matTxt(cur)]=1;drop();return Promise.resolve(true)}
   var r=Object.assign({},cur,{expected:d});
-  return fmWrite('mats',cur,r,function(t){return fmMat(id,d,Q,t)},tries,function(){Q.ok++;logMat(cur,r,'mat.edit','ميعاد وصول: ');drop()});
+  return fmWrite('mats',cur,r,function(t){return fmMat(id,d,Q,t)},tries,function(){Q.ok++;fmLate();logMat(cur,r,'mat.edit','ميعاد وصول: ');drop();if(FM.mv[id])FM.redo[id]=d});
 }
 function vFill(){
   var all=fmOpen(),ord=all.filter(function(x){return Object.keys(fmGaps(x)).length||FM.v[x.o.id]}),mt=all.filter(function(x){return (x.t.prod<x.t.qty||!x.rows.length)&&x.short.length}),mm=mt.filter(function(x){return x.noDate});
@@ -5730,7 +5732,7 @@ function pwEn(t){return t.replace(/the galvanizer/g,'the powder coating plant').
 TP=TP.concat(TP.filter(function(t){return t[0].indexOf('جلفنة')>=0&&t[0].indexOf('بودر')<0&&typeof t[1]==='string'}).map(function(t){return [t[0].replace(/جلفنة/g,'بودر'),pwEn(t[1])]}));
 PAT.slice().forEach(function(t){var k=t[0].source;if(k.indexOf('جلفنة')<0||k.indexOf('بودر')>=0||k.indexOf('راح الجلفنة|')>=0)return;
   PAT.push([new RegExp(k.replace(/جلفنة/g,'بودر'),t[0].flags),typeof t[1]==='string'?pwEn(t[1]):function(){return pwEn(t[1].apply(null,arguments))}])});
-Object.assign(FULL,{"🧩 كمّل الناقص": "🧩 Fill missing data", "ميعاده قرّب ولسه مش جاهز": "Due soon and not ready", "التسجيل اليومي": "Daily recording", "لسه مفيش تسجيل النهارده": "Nothing recorded yet today", "النهارده إجازة": "Day off today", "آخر تسجيل": "Last record", "تنبيه": "Reminder", "الحديد والبراكت ما سجّلوش حاجة النهارده": "Steel and Bracket recorded nothing today", "البراكت ما سجّلش حاجة النهارده": "Bracket recorded nothing today", "الحديد ما سجّلش حاجة النهارده": "Steel recorded nothing today", "اكتب الناقص بس وسيب اللي مش متأكد منه فاضي، وبعدين دوس «احفظ» مرة واحدة. اللي مكتوب قبل كده مش بيتغيّر من هنا.": "Fill only what is missing, leave what you are not sure about empty, then press Save once. Data that is already filled is not changed from here.", "اكتب ميعاد وصول الخامة. الخانة اللي جنب رقم الأوردر بتملا كل خاماته اللي من غير ميعاد.": "Type the arrival date of the material. The box beside the order number fills all its materials that have no date.", "مفيش ناقص هنا ✓": "Nothing is missing here ✓", "كل الأوردرات المفتوحة بياناتها كاملة.": "All open orders have complete data.", "كل الخامات الناقصة ليها ميعاد وصول.": "All short materials have an arrival date.", "لكل خامات الأوردر": "For all materials of the order", "— اختار —": "— choose —", "بدون تشطيب (متأكد)": "No finish (confirmed)", "ميعاد التسليم": "Delivery date", "لم يُطلب": "Not requested", "احفظ": "Save", "جاري الحفظ...": "Saving...", "فيه تاريخ وصول مش مظبوط. راجعه.": "One arrival date is not right. Check it.", "اتأكد إن الأوردر بدون تشطيب": "Confirmed: the order has no finish", "كمّل الناقص": "Fill missing data"});
+Object.assign(FULL,{"✓ اتحفظ.":"✓ Saved.","🧩 كمّل الناقص": "🧩 Fill missing data", "ميعاده قرّب ولسه مش جاهز": "Due soon and not ready", "التسجيل اليومي": "Daily recording", "لسه مفيش تسجيل النهارده": "Nothing recorded yet today", "النهارده إجازة": "Day off today", "آخر تسجيل": "Last record", "تنبيه": "Reminder", "الحديد والبراكت ما سجّلوش حاجة النهارده": "Steel and Bracket recorded nothing today", "البراكت ما سجّلش حاجة النهارده": "Bracket recorded nothing today", "الحديد ما سجّلش حاجة النهارده": "Steel recorded nothing today", "اكتب الناقص بس وسيب اللي مش متأكد منه فاضي، وبعدين دوس «احفظ» مرة واحدة. اللي مكتوب قبل كده مش بيتغيّر من هنا.": "Fill only what is missing, leave what you are not sure about empty, then press Save once. Data that is already filled is not changed from here.", "اكتب ميعاد وصول الخامة. الخانة اللي جنب رقم الأوردر بتملا كل خاماته اللي من غير ميعاد.": "Type the arrival date of the material. The box beside the order number fills all its materials that have no date.", "مفيش ناقص هنا ✓": "Nothing is missing here ✓", "كل الأوردرات المفتوحة بياناتها كاملة.": "All open orders have complete data.", "كل الخامات الناقصة ليها ميعاد وصول.": "All short materials have an arrival date.", "لكل خامات الأوردر": "For all materials of the order", "— اختار —": "— choose —", "بدون تشطيب (متأكد)": "No finish (confirmed)", "ميعاد التسليم": "Delivery date", "لم يُطلب": "Not requested", "احفظ": "Save", "جاري الحفظ...": "Saving...", "فيه تاريخ وصول مش مظبوط. راجعه.": "One arrival date is not right. Check it.", "اتأكد إن الأوردر بدون تشطيب": "Confirmed: the order has no finish", "كمّل الناقص": "Fill missing data"});
 PAT.unshift([/^ميعاده قرّب ولسه مش جاهز \((\d+)\)$/g,function(m,a){return 'Due soon and not ready ('+a+')'}]);
 PAT.unshift([/^جاري الحفظ\.\.\. (\d+ \/ \d+)$/g,function(m,a){return 'Saving... '+a}]);
 PAT.unshift([/ما اتحفظش لأن الأوردر اتقفل أو اتلغى أو اتمسح: /g,function(m,a){return 'Not saved, the order was closed, cancelled or deleted: '}]);
