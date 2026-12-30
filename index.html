@@ -508,6 +508,7 @@ var FIN=[['galv','جلفنة'],['powder','بودر كوتنج'],['epoxy','طلا
 function gx(o,t){return isBr(o)?t.replace(/جلفنة/g,'بودر'):t}
 function pwRec(r){return isBr(orderOf(r.orderId))}
 /* first finish of a new drawing */
+function finList(o,cur){return FIN.filter(function(x){return x[0]!=='galv'||cur==='galv'||!(o&&isBr(o))})}
 function finNew(d){return d==='bracket'?'none':'epoxy'}
 var BR_NG='البراكت مالوش جلفنة. لو محتاج يروح بره، استخدم زرار «راح البودر كوتنج».';
 function finOf(it){return it.finish||(it.galv===false?'none':'galv')}
@@ -2066,15 +2067,17 @@ function shelfHtml(div){
 function printShelf(div){var w=window.open('','_blank');if(!w){notice('المتصفح منع فتح نافذة جديدة — اسمح بالـ popups للموقع ده');return}w.document.open();w.document.write(shelfHtml(div));w.document.close();if(window.__trDoc)window.__trDoc(w)}
 /* ===== end simple store ===== */
 
+/* the powder notes have their own numbers (PC..). An old bracket note numbered GD.. stays in the galvanizing series. */
+function pwSeries(r){return pwRec(r)&&!/^\s*GD/i.test(r.dn||'')}
 function nextDn(pw){
-  var last=D.galv.filter(function(r){return pwRec(r)===!!pw}).sort(function(a,b){return (a.createdAt||'').localeCompare(b.createdAt||'')}).filter(function(r){return r.dn&&/\d/.test(r.dn)}).pop();
+  var last=D.galv.filter(function(r){return pwSeries(r)===!!pw}).sort(function(a,b){return (a.createdAt||'').localeCompare(b.createdAt||'')}).filter(function(r){return r.dn&&/\d/.test(r.dn)}).pop();
   if(!last)return pw?'PC1-'+today().slice(2,4):'GD331C-26';
   var y=String(last.dn).match(/^(\D*)(\d+)[A-Z]?-(\d{2})$/i);if(y)return y[1]+(+y[2]+1)+'-'+today().slice(2,4);
   var m=String(last.dn).match(/^(\D*?)(\d+)(\D*)$/);if(!m)return '';
   return m[1]+String(+m[2]+1).padStart(m[2].length,'0')+m[3];
 }
 function galvDef(key,pw){
-  var last=D.galv.filter(function(r){return pwRec(r)===!!pw}).sort(function(a,b){return (a.createdAt||'').localeCompare(b.createdAt||'')}).pop();
+  var last=D.galv.filter(function(r){return pwSeries(r)===!!pw}).sort(function(a,b){return (a.createdAt||'').localeCompare(b.createdAt||'')}).pop();
   var base=pw?{}:{galvanizer:'M/S. ZINKPOWER Middle East FZE',gAddr:'Sharjah, UAE',gTel:'06 526 0607',delivTo:'Sharjah'};
   return last&&last[key]!=null&&last[key]!==''?last[key]:(base[key]||'');
 }
@@ -2295,12 +2298,14 @@ function inRange(d){return (!S.from||d>=S.from)&&(!S.to||d<=S.to)}
 function oNo(id){var o=orderOf(id);return o?o.no:'؟'}
 function oCu(id){var o=orderOf(id);return o?pj(o):''}
 function buildReport(k){var rep=buildReport0(k);return addDiv(rep)}
+/* bracket pieces are at powder coating, never at galvanizing: say so in the shared columns */
+function gvCell(c,q,no){return c.br?(c.sent>0?fq(q)+' (بودر كوتنج)':'—'):(c.gv?fq(q):no)}
 function buildReport0(k){
   var H=[],R=[];
   if(k==='track'){
     H=['رقم الأوردر (PDO)','اسم المشروع','تاريخ الأوردر','الخامات','الرسمة','الكمية','التشطيب','اتنتج','عند الجلفنة','راجع من الجلفنة','اتغلّف','فحص ناجح','فحص مرفوض','اتسلّم','تواريخ التسليم الفعلي','المتبقي','دفعات التسليم المخططة','حالة الرسمة','التسليم المطلوب'];
     V.list.filter(function(x){return x.st!=='cancel'}).forEach(function(x){x.rows.forEach(function(c){
-      R.push([x.o.no,pj(x.o)||'',fd(x.o.pdoDate),MAL[x.matAvail],c.it.name,fq(c.qty),finLabel(finOf(c.it)),fq(c.prod),c.gv?fq(c.out):'—',c.gv?fq(c.ret):'—',fq(c.pack),fq(c.pass),fq(c.fail),fq(c.deliv),c.dlist.map(function(d){return fq(d.qty)+' ('+fd(d.date)+')'}).join(' · '),fq(c.remain),c.plan.map(function(b){return fq(b.qty)+' ('+fd(b.date)+')'+(b.st==='done'?' ✓':(b.st==='late'?' متأخرة':''))}).join(' · ')+(c.unplanned>0?(c.plan.length?' · ':'')+'الباقي '+fq(c.unplanned)+' من غير ميعاد':''),ST[itemStage(c)],fd(x.o.due)])})});
+      R.push([x.o.no,pj(x.o)||'',fd(x.o.pdoDate),MAL[x.matAvail],c.it.name,fq(c.qty),finLabel(finOf(c.it)),fq(c.prod),gvCell(c,c.out,'—'),gvCell(c,c.ret,'—'),fq(c.pack),fq(c.pass),fq(c.fail),fq(c.deliv),c.dlist.map(function(d){return fq(d.qty)+' ('+fd(d.date)+')'}).join(' · '),fq(c.remain),c.plan.map(function(b){return fq(b.qty)+' ('+fd(b.date)+')'+(b.st==='done'?' ✓':(b.st==='late'?' متأخرة':''))}).join(' · ')+(c.unplanned>0?(c.plan.length?' · ':'')+'الباقي '+fq(c.unplanned)+' من غير ميعاد':''),ST[itemStage(c)],fd(x.o.due)])})});
   }else if(k==='prod'){
     H=['التاريخ','النوع','الأوردر','اسم المشروع','البند','الكمية','المسؤول'];
     D.prod.filter(function(r){return inRange(r.date||'')}).sort(function(a,b){return (a.date||'').localeCompare(b.date||'')}).forEach(function(r){
@@ -2335,7 +2340,7 @@ function buildReport0(k){
   }else if(k==='remain'){
     H=['الأوردر','اسم المشروع','البند','المطلوب','اتنتج','اتبعت للجلفنة','رجع','اتغلّف','فحص ناجح','اتسلّم','المتبقي','الخامة','التسليم المطلوب','الموعد المقترح'];
     V.list.filter(function(x){return !x.closed}).forEach(function(x){x.rows.forEach(function(c){
-      R.push([x.o.no,pj(x.o),c.it.name,fq(c.qty),fq(c.prod),c.gv?fq(c.sent):'بدون جلفنة',c.gv?fq(c.ret):'—',fq(c.pack),fq(c.pass),fq(c.deliv),fq(c.remain),MS[c.mat][0],fd(x.o.due),fd(x.est)])})});
+      R.push([x.o.no,pj(x.o),c.it.name,fq(c.qty),fq(c.prod),gvCell(c,c.sent,'بدون جلفنة'),gvCell(c,c.ret,'—'),fq(c.pack),fq(c.pass),fq(c.deliv),fq(c.remain),MS[c.mat][0],fd(x.o.due),fd(x.est)])})});
   }else if(k==='log'){var lr=logReport();H=lr.H;R=lr.R;
   }else{
     H=['الأوردر','البند','الخامة','الوحدة','مطلوب','مستلم','مستخدم','المتوفر','الناقص','تاريخ طلب الناقص','وصول متوقع'];
@@ -2856,7 +2861,7 @@ function vEntry(){
       if(r.del)return;
       var nm=h('input',{class:'in',type:'text',value:r.name,'aria-label':'اسم الرسمة',style:'min-width:200px',oninput:function(e){r.name=e.target.value}}),
           q=h('input',{class:'in',type:'number',min:'0',step:'any',value:r.qty,'aria-label':'الكمية',style:'width:90px',oninput:function(e){r.qty=e.target.value}}),
-          fs2=h('select',{class:'in','aria-label':'التشطيب',onchange:function(e){r.finish=e.target.value}},FIN.map(function(x){return h('option',{value:x[0]},x[1])}));fs2.value=r.finish;
+          fs2=h('select',{class:'in','aria-label':'التشطيب',onchange:function(e){r.finish=e.target.value}},finList(o,r.finish).map(function(x){return h('option',{value:x[0]},x[1])}));fs2.value=r.finish;
       tb.appendChild(h('tr',null,h('td',null,nm),h('td',null,q),h('td',null,fs2),h('td',{class:'nums'},r.id?(useCount(r.id)?fq(useCount(r.id))+' تسجيل':'—'):'جديدة'),
         h('td',null,h('button',{class:'btn small danger',type:'button',onclick:function(){
           if(r.id&&useCount(r.id)){notice('الرسمة دي عليها إنتاج أو تسليم. امسح تسجيلاتها الأول من «آخر التسجيلات».');return}
@@ -3651,7 +3656,7 @@ function openOrder(id,preNo){
   function drawItems(){
     itemsBox.textContent='';
     items.forEach(function(it,i){
-      var fs=h('select',{'aria-label':'التشطيب',onchange:function(e){it.finish=e.target.value;unwarn();upd()}},FIN.map(function(x){return h('option',{value:x[0]},x[1])}));fs.value=it.finish;
+      var fs=h('select',{'aria-label':'التشطيب',onchange:function(e){it.finish=e.target.value;unwarn();upd()}},finList(o,it.finish).map(function(x){return h('option',{value:x[0]},x[1])}));fs.value=it.finish;
       itemsBox.appendChild(h('div',{class:'irow'},
         h('input',{type:'text',value:it.type,placeholder:'النوع (TYPE-02)','aria-label':'نوع الرسمة',oninput:function(e){it.type=e.target.value}}),
         h('input',{type:'text',value:it.code,placeholder:'عنوان الرسمة (F-01)','aria-label':'عنوان الرسمة',oninput:function(e){it.code=e.target.value}}),
@@ -3807,13 +3812,13 @@ function openDetail(id){
   var body=h('div',null,
     h('div',{class:'kv'},
       h('div',null,h('b',null,'اسم المشروع'),o.site||'—'),h('div',null,h('b',null,'وصف الأوردر'),o.title||'—'),h('div',null,h('b',null,'تاريخ أمر الإنتاج'),fd(o.pdoDate)),h('div',null,h('b',null,'الموقع'),o.site||'—'),h('div',null,h('b',null,'المسؤول'),o.owner||'—'),
-      h('div',null,h('b',null,'التسليم المطلوب'),fd(o.due)),h('div',null,h('b',null,'بدء الإنتاج'),x.started?fd(x.started)+' (فعلي)':fd(x.start)+' (متوقع)'),h('div',null,h('b',null,'نهاية الإنتاج المتوقعة'),x.closed?'—':fd(sc.e1)),h('div',null,h('b',null,'نهاية الجلفنة المتوقعة'),(x.closed||!sc.gd)?'—':fd(sc.e2)),h('div',null,h('b',null,'الموعد المقترح للتسليم'),x.closed?'—':fd(x.est)),h('div',null,h('b',null,'جاهز من'),x.since?fd(x.since):'—'),h('div',null,h('b',null,'الخامات'),matPill(x.matSt)),h('div',null,h('b',null,'ملاحظات'),o.notes||'—')),
+      h('div',null,h('b',null,'التسليم المطلوب'),fd(o.due)),h('div',null,h('b',null,'بدء الإنتاج'),x.started?fd(x.started)+' (فعلي)':fd(x.start)+' (متوقع)'),h('div',null,h('b',null,'نهاية الإنتاج المتوقعة'),x.closed?'—':fd(sc.e1)),isBr(o)?null:h('div',null,h('b',null,'نهاية الجلفنة المتوقعة'),(x.closed||!sc.gd)?'—':fd(sc.e2)),h('div',null,h('b',null,'الموعد المقترح للتسليم'),x.closed?'—':fd(x.est)),h('div',null,h('b',null,'جاهز من'),x.since?fd(x.since):'—'),h('div',null,h('b',null,'الخامات'),matPill(x.matSt)),h('div',null,h('b',null,'ملاحظات'),o.notes||'—')),
     holdBar(o),lockBar(x),galvBar(id),
     x.flags.length?h('div',null,x.flags.map(function(f){return flag(f[0],f[1])})):null,
     h('h3',null,'حالة القطع'),
     h('div',{class:'tablebox'},h('table',{style:'min-width:900px'},
       h('thead',null,h('tr',null,['البند','الخامة','المطلوب','اتنتج',gx(o,'عند الجلفنة'),'راجع','اتغلّف','فحص ✓','فحص ✗','اتسلّم','جاهز','متبقي'].map(function(c){return h('th',null,c)}))),
-      h('tbody',null,x.rows.map(function(c){return h('tr',null,[h('div',null,c.it.name+' ('+finLabel(finOf(c.it))+')',editTag(c.it),x.closed?null:h('div',null,editBtn(id,c.it.id))),matPill(c.mat),fq(c.qty),fq(c.prod),c.gv?fq(c.out):'—',c.gv?fq(c.ret):'—',fq(c.pack),fq(c.pass),c.fail?flag(fq(c.fail),'late'):'0',fq(c.deliv),c.ready?flag(fq(c.ready),'ok'):'0',h('b',null,fq(c.remain))].map(function(v){return h('td',{class:'num'},v)}))})))),
+      h('tbody',null,x.rows.map(function(c){return h('tr',null,[h('div',null,c.it.name+' ('+finLabel(finOf(c.it))+')',editTag(c.it),x.closed?null:h('div',null,editBtn(id,c.it.id))),matPill(c.mat),fq(c.qty),fq(c.prod),gvCell(c,c.out,'—'),gvCell(c,c.ret,'—'),fq(c.pack),fq(c.pass),c.fail?flag(fq(c.fail),'late'):'0',fq(c.deliv),c.ready?flag(fq(c.ready),'ok'):'0',h('b',null,fq(c.remain))].map(function(v){return h('td',{class:'num'},v)}))})))),
     h('h3',null,'الخامات'),
     mats.length?h('div',{class:'tablebox'},h('table',{style:'min-width:520px'},h('tbody',null,mats.map(function(m){var sh=Math.max(0,n(m.required)-n(m.received));
       return h('tr',null,[(m.code?m.code+' · ':'')+m.name+(m.itemId?' ('+itemName(id,m.itemId)+')':''),fq(m.required)+' '+(m.unit||'')+' مطلوب',fq(m.received)+' مستلم',sh?flag('ناقص '+fq(sh)+(m.expected?' · يوصل '+fd(m.expected):''),'soon'):flag('كامل','ok')].map(function(v){return h('td',null,v)}))})))):h('div',{class:'small-t'},'مفيش خامات متسجلة للأوردر ده.'),
@@ -4240,7 +4245,7 @@ function orderOptions(keep){
 }
 function linesTable(k,o,M,vals,onChange){
   var box=h('div',{class:'lines'});if(!o)return box;
-  var x=calcOrder(o,M),rows=x.rows.filter(function(c){return !(k.gvOnly&&!gvMaybe(c.it)&&!(n((vals[c.it.id]||{}).qty)>0))});
+  var x=calcOrder(o,M),rows=x.rows.filter(function(c){return !(k.gvOnly&&!c.br&&!gvMaybe(c.it)&&!(n((vals[c.it.id]||{}).qty)>0))});
   if(!rows.length){box.appendChild(h('div',{class:'empty'},k.gvOnly?'مفيش بنود تشطيبها جلفنة في الأوردر ده. حدّد التشطيب (جلفنة) للبند من شيت إدخال البيانات، قسم الرسومات.':'مفيش بنود مناسبة في الأوردر ده.'));return box}
   var head=['البند',k.hl].concat(k.mode===2?['ناجح','مرفوض']:['الكمية']);
   box.appendChild(h('table',null,h('thead',null,h('tr',null,head.map(function(c){return h('th',null,c)}))),
@@ -4268,7 +4273,7 @@ function openRec(kind,rec,pre){
   var fields=k.fields.map(function(d){
     var v=rec?rec[d[0]]:(d[0]==='date'?today():(kind==='galv'?(d[0]==='dn'?nextDn():(['galvanizer','gAddr','gTel','delivTo'].indexOf(d[0])>=0?galvDef(d[0]):'')):''));
     var el=d[2]==='area'?h('textarea',{id:'r-'+d[0],value:v||''}):inp('r-'+d[0],d[2],v);F[d[0]]=el;
-    el.addEventListener('input',reset);return fld(d[1],el,d[2]==='area');
+    el.addEventListener('input',reset);return fld(rec&&kind==='galv'&&pwRec(rec)&&d[0]==='galvanizer'?'مصنع البودر (اختياري)':d[1],el,d[2]==='area');
   });
   var fileIn=null,fileBox=null;
   if(k.file){
@@ -4290,7 +4295,7 @@ function openRec(kind,rec,pre){
     var x=calcOrder(o,M),lines=[],prior={};
     if(rec&&rec.orderId===o.id)(rec.lines||[]).forEach(function(l){prior[l.itemId]=(prior[l.itemId]||0)+n(l.qty)});
     x.rows.forEach(function(c){
-      var v=vals[c.it.id]||{};if(k.gvOnly&&!gvMaybe(c.it)&&!(n(v.qty)>0))return;
+      var v=vals[c.it.id]||{};if(k.gvOnly&&!c.br&&!gvMaybe(c.it)&&!(n(v.qty)>0))return;
       if(k.mode===2){var pa=n(v.pass),fa=n(v.fail);if(pa>0||fa>0){lines.push({itemId:c.it.id,pass:pa,fail:fa});if(pa+fa>k.hint(c))warn.push(c.it.name+': أكتر من المتاح ('+fq(Math.max(0,k.hint(c)))+')')}}
       else{var q=n(v.qty);if(q>0){lines.push({itemId:c.it.id,qty:q});
         var be=kind==='deliv'?delivBlock(c,q,0,prior[c.it.id]):'';
@@ -4382,7 +4387,7 @@ function quickReturn(plan,after,end){
   plan=plan.filter(function(p){return !isLocked(orderOf(p.r.orderId))});
   var date=today(),by=curUser(),done=[],tot=0,pend=plan.length,failed=0;
   function fin(){if(--pend>0)return;
-    if(done.length){galvToast('اتسجّل رجوع '+fq(tot)+gx(orderOf(done[0].r.orderId),' قطعة من الجلفنة')+(shut.length?' (اتساب '+shut.length+' إذن لأوردرات مقفولة)':''),function(){undoReturn(done,after)});if(after)after(tot)}
+    if(done.length){galvToast('اتسجّل رجوع '+fq(tot)+(done.some(function(d){return pwRec(d.r)})&&done.some(function(d){return !pwRec(d.r)})?' قطعة من الجلفنة والبودر':gx(orderOf(done[0].r.orderId),' قطعة من الجلفنة'))+(shut.length?' (اتساب '+shut.length+' إذن لأوردرات مقفولة)':''),function(){undoReturn(done,after)});if(after)after(tot)}
     else if(!failed)galvToast('مفيش قطع عند الجلفنة على الإذن ده دلوقتي، الرجوع متسجّل قبل كده.');
     end(tot,failed)}
   /* always work from the latest copy of the DN and cap each line at what is still out on it, so an old button / a double tap can never return more than was sent;
@@ -5506,6 +5511,8 @@ function pwEn(t){return t.replace(/the galvanizer/g,'the powder coating plant').
 TP=TP.concat(TP.filter(function(t){return t[0].indexOf('جلفنة')>=0&&t[0].indexOf('بودر')<0&&typeof t[1]==='string'}).map(function(t){return [t[0].replace(/جلفنة/g,'بودر'),pwEn(t[1])]}));
 PAT.slice().forEach(function(t){var k=t[0].source;if(k.indexOf('جلفنة')<0||k.indexOf('بودر')>=0||k.indexOf('راح الجلفنة|')>=0)return;
   PAT.push([new RegExp(k.replace(/جلفنة/g,'بودر'),t[0].flags),typeof t[1]==='string'?pwEn(t[1]):function(){return pwEn(t[1].apply(null,arguments))}])});
+PAT.unshift([/اتسجّل رجوع ([\d.,]+) قطعة من الجلفنة والبودر/g,function(m,a){return a+' pcs recorded back from galvanizing and powder coating'}]);
+PAT.unshift([/^(🎨 راح البودر|↩ رجع من البودر) \(([\d,.]+) قطعة\)$/g,function(m,a,b){return (a.indexOf('راح')>=0?'🎨 Sent to powder coating':'↩ Back from powder coating')+' ('+b+' pcs)'}]);
 PAT.push([/ قطعة لسه في البودر كوتنج\. سجّل رجوعها الأول\.$/g,function(){return ' pcs are still at powder coating. Record their return first.'}]);
 PAT.push([/^(راح البودر|رجع من البودر) · أوردر (.+) · ([\d,.]+) قطعة$/g,function(m,a,b,c){return (a==='راح البودر'?'Sent to powder coating':'Back from powder coating')+' · order '+b+' · '+c+' pcs'}]);
 PAT=TP.map(function(t){
