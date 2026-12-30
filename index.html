@@ -709,7 +709,7 @@ function attnOf(x){
   if(!clientOf(o))A('noclient','من غير عميل');
   var tbc=x.rows.filter(function(c){return finOf(c.it)==='tbc'}).length,none=x.rows.filter(function(c){return finOf(c.it)==='none'}).length;
   if(tbc)A('fin','التشطيب لسه ماتحددش في '+tbc+(tbc===1?' رسمة':' رسومات'));
-  else if(!o.finOk&&divOf(o)==='steel'&&x.rows.length&&none===x.rows.length)A('fin','كل الرسومات "بدون تشطيب" — اتأكد مش جلفنة');
+  else if(!finSure(o)&&divOf(o)==='steel'&&x.rows.length&&none===x.rows.length)A('fin','كل الرسومات "بدون تشطيب" — اتأكد مش جلفنة');
   if(x.t.prod<x.t.qty||!x.rows.length){if(x.matAvail==='reg')A('mat','الخامات مش متسجلة');else if(x.short.length)A('mat','خامات ناقصة ('+x.short.length+')'+(x.noDate?' من غير ميعاد وصول':''))}
   if(!x.rows.length)A('noitems','مفيش رسومات في الأوردر');
   var over=x.rows.filter(function(c){return c.prod>c.qty||c.deliv>c.qty}),dnp=x.rows.filter(function(c){return c.deliv>c.prod});
@@ -3567,7 +3567,7 @@ function mornBox(){
    What is typed waits in FM until "save". A save fills only what is still empty in the newest copy, so it never replaces what somebody else wrote. ===== */
 var FM={m:'ord',f:'all',v:{},ov:{},mv:{},busy:false,msg:'',bad:'',redo:{}};
 function fmUndecided(x){var tb=x.rows.filter(function(c){return finOf(c.it)==='tbc'});if(tb.length)return tb;
-  return !x.o.finOk&&divOf(x.o)==='steel'&&x.rows.length&&x.rows.every(function(c){return finOf(c.it)==='none'})?x.rows:[]}
+  return !finSure(x.o)&&divOf(x.o)==='steel'&&x.rows.length&&x.rows.every(function(c){return finOf(c.it)==='none'})?x.rows:[]}
 function fmGaps(x){var g={};if(!x.o.due)g.nodue=1;if(!clientOf(x.o))g.noclient=1;if(fmUndecided(x).length)g.fin=1;return g}
 function fmSort(a,b){return (isPri(b.o)?1:0)-(isPri(a.o)?1:0)||(b.lastMove?1:0)-(a.lastMove?1:0)||byNo(a.o,b.o)}
 function fmOpen(){return V.list.filter(function(x){return !x.closed&&!isLocked(x.o)&&dOk(x.o)}).sort(fmSort)}
@@ -3575,51 +3575,61 @@ function fmMats(x){return x.short.filter(function(m){return FM.f==='allm'||!m.ex
 function fmDateBad(d){return d&&(d<'2020-01-01'||d>'2099-12-31')}
 /* how many boxes are typed and not saved, on both sheets (hidden rows too, so nothing is forgotten) */
 function fmDirty(){var c=0;Object.keys(FM.v).forEach(function(id){var v=FM.v[id];['due','client','fin'].forEach(function(k){if(v[k])c++})});Object.keys(FM.mv).forEach(function(k){if(FM.mv[k])c++});return c}
+/* the drawings that were checked as "really no finish": a drawing added later is asked about again */
+function finSure(o){var L=o.finOk;return Array.isArray(L)&&(o.items||[]).every(function(i){return finOf(i)!=='none'||L.indexOf(i.id)>=0})}
+/* result of a save: ok = boxes really written, other = filled by somebody else, shut = closed / cancelled / deleted, went = already delivered, so not galvanized */
 function fmSave(){
-  if(FM.busy||!fmDirty())return;var jobs=[],skip=[],okN=0,failN=0,c0=fmDirty();FM.msg='';FM.bad='';
-  Object.keys(FM.v).forEach(function(id){var v=FM.v[id];if(fmDateBad(v.due))FM.bad='فيه تاريخ مش مظبوط في أوردر '+oNo(id)+'. راجعه.'});
+  if(FM.busy||!fmDirty())return;var jobs=[],Q={ok:0,fail:0,other:{},shut:{},went:{}},stop=false;FM.msg='';FM.bad='';
+  Object.keys(FM.v).forEach(function(id){if(fmDateBad(FM.v[id].due))FM.bad='فيه تاريخ مش مظبوط في أوردر '+oNo(id)+'. راجعه.'});
   Object.keys(FM.mv).forEach(function(id){if(fmDateBad(FM.mv[id]))FM.bad='فيه تاريخ وصول مش مظبوط. راجعه.'});
   if(FM.bad){render();return}
   compute();
-  Object.keys(FM.v).forEach(function(id){var v=FM.v[id];if(!v.due&&!v.client&&!v.fin){delete FM.v[id];return}jobs.push(function(){return fmOne(id,v,skip,0)})});
-  Object.keys(FM.mv).forEach(function(id){var d=FM.mv[id];if(!d){delete FM.mv[id];return}jobs.push(function(){return fmMat(id,d,skip,0)})});
-  FM.busy=true;render();
-  var p=Promise.resolve();jobs.forEach(function(j){p=p.then(j).then(function(ok){if(!ok)failN++},function(){failN++})});
-  p.then(function(){FM.busy=false;okN=Math.max(0,c0-fmDirty()-skip.length);
-    FM.msg=okN?'✓ اتحفظ '+okN+' تعديل.':'';
-    FM.bad=[failN?'فيه '+failN+' ما اتحفظش. لسه مكتوب قدامك، جرّب تحفظ تاني.':'',skip.length?'اتساب زي ما هو لأن حد تاني كتبه قبلك: '+skip.join(', '):''].filter(Boolean).join(' ');
+  Object.keys(FM.v).forEach(function(id){jobs.push(function(){return fmOne(id,FM.v[id],Q,0)})});
+  Object.keys(FM.mv).forEach(function(id){jobs.push(function(){return fmMat(id,FM.mv[id],Q,0)})});
+  FM.busy=true;FM.at='0 / '+jobs.length;render();BULK=!usingDb;
+  /* no answer for 20 seconds = no internet: stop waiting, what was typed stays */
+  function wait(p){return new Promise(function(res){var t=setTimeout(function(){stop=true;res(false)},20000);p.then(function(v){clearTimeout(t);res(v)},function(){clearTimeout(t);res(false)})})}
+  var p=Promise.resolve();jobs.forEach(function(j,i){p=p.then(function(){if(stop){Q.fail++;return}return wait(j()).then(function(ok){if(!ok)Q.fail++;FM.at=(i+1)+' / '+jobs.length;var b=document.querySelector('.fm-sv');if(b)b.textContent='جاري الحفظ... '+FM.at})})});
+  p.then(function(){FM.busy=false;endBulk();function names(m){return Object.keys(m).join(', ')}
+    FM.msg=Q.ok?'✓ اتحفظ '+Q.ok+' تعديل.':'';
+    FM.bad=[Q.fail?'فيه '+Q.fail+' ما اتحفظش. لسه مكتوب قدامك، جرّب تحفظ تاني.':'',names(Q.other)?'اتساب زي ما هو لأن حد تاني كتبه قبلك: '+names(Q.other)+'.':'',names(Q.shut)?'ما اتحفظش لأن الأوردر اتقفل أو اتلغى أو اتمسح: '+names(Q.shut)+'.':'',names(Q.went)?'فيه رسومات اتسلّم منها قطع، فما اتغيّرتش لجلفنة. راجعها من الأوردر: '+names(Q.went)+'.':''].filter(Boolean).join(' ');
     if(S.tab==='fill')render()});
 }
 /* the write goes on the newest copy; when somebody else saved in between it is tried again on their copy */
-function fmWrite(col,cur,nw,again,tries,log){
+function fmWrite(col,cur,nw,again,tries,done){
   return new Promise(function(res){
-    onSaved(persist(col,nw,{expect:cur.updatedAt||'',retry:tries<3?function(){res(again(tries+1))}:null}),function(ok){if(ok===null)return;if(ok){if(usingDb)localPut(col,nw);log()}res(!!ok)})});
+    onSaved(persist(col,nw,{expect:cur.updatedAt||'',retry:tries<3?function(){res(again(tries+1))}:null,fail:function(){res(false)}}),function(ok){if(ok===null)return;if(ok){if(usingDb)localPut(col,nw);done()}res(!!ok)})});
 }
-function fmOne(id,v,skip,tries){
-  var cur=D.orders.filter(function(o){return o.id===id})[0],x=V.by[id];
-  if(!cur||!x||isLocked(cur)){skip.push(oNo(id));delete FM.v[id];return Promise.resolve(true)}
-  var ob=Object.assign({},cur),ch=0,no=0;
-  if(v.due){if(!cur.due){ob.due=v.due;ch++}else if(cur.due!==v.due)no=1}
-  if(v.client){if(!clientOf(cur)){ob.client=v.client.trim();ch++}else if(clientOf(cur)!==v.client.trim())no=1}
-  if(v.fin){var u={},k=0;fmUndecided(calcOrder(cur,agg())).forEach(function(c){/* pieces already delivered did not go to galvanizing */if(v.fin==='galv'&&c.deliv>0)return;u[c.it.id]=1;k++});
-    if(k){ob.items=(cur.items||[]).map(function(i){return u[i.id]?Object.assign({},i,{finish:v.fin}):i});if(v.fin==='none')ob.finOk=true;ch++}else no=1}
-  if(no)skip.push(cur.no);
-  if(!ch){delete FM.v[id];return Promise.resolve(true)}
-  return fmWrite('orders',cur,ob,function(t){return fmOne(id,v,skip,t)},tries,function(){logOrder(cur,ob,'كمّل الناقص',v.fin==='none'&&ob.finOk&&!cur.finOk?['اتأكد إن الأوردر بدون تشطيب']:[]);if(FM.v[id]===v)delete FM.v[id]});
+function fmShut(o){return !o||isLocked(o)||o.status==='cancel'}
+function fmOne(id,v,Q,tries){
+  if(!v)return Promise.resolve(true);
+  var cur=D.orders.filter(function(o){return o.id===id})[0],drop=function(){if(FM.v[id]===v)delete FM.v[id]};
+  if(fmShut(cur)){Q.shut[cur?cur.no:(v.no||'؟')]=1;drop();return Promise.resolve(true)}
+  var ob=Object.assign({},cur),ch=0,other=0,went=0,sure=false;
+  if(v.due){if(!cur.due){ob.due=v.due;ch++}else if(cur.due!==v.due)other=1}
+  if(v.client){if(!clientOf(cur)){ob.client=v.client.trim();ch++}else if(clientOf(cur)!==v.client.trim())other=1}
+  if(v.fin){/* only the drawings that were asked about, and only while their finish is still what was on the screen */
+    var A=agg()[id]||{},u={},k=0;(cur.items||[]).forEach(function(i){if(!(i.id in (v.ask||{})))return;if(finOf(i)!==v.ask[i.id]){if(finOf(i)!==v.fin)other=1;return}
+      if(v.fin==='galv'&&n((A[i.id]||{}).deliv)>0){went=1;return}u[i.id]=1;k++});
+    if(k){ob.items=(cur.items||[]).map(function(i){return u[i.id]?Object.assign({},i,{finish:v.fin}):i});sure=v.fin==='none';if(sure)ob.finOk=(Array.isArray(cur.finOk)?cur.finOk:[]).filter(function(i){return !u[i]}).concat(Object.keys(u));ch++}}
+  function note(){if(other)Q.other[cur.no]=1;if(went)Q.went[cur.no]=1}
+  if(!ch){note();drop();return Promise.resolve(true)}
+  return fmWrite('orders',cur,ob,function(t){return fmOne(id,v,Q,t)},tries,function(){note();Q.ok+=ch;logOrder(cur,ob,'كمّل الناقص',sure?['اتأكد إن الأوردر بدون تشطيب']:[]);drop()});
 }
-function fmMat(id,d,skip,tries){
-  var cur=D.mats.filter(function(m){return m.id===id})[0];
-  if(!cur||(cur.expected||'')===d||lockedId(cur.orderId)){delete FM.mv[id];return Promise.resolve(true)}
-  var was0=FM.redo[id];if(was0!==undefined&&(cur.expected||'')!==was0){skip.push(matTxt(cur));delete FM.mv[id];delete FM.redo[id];return Promise.resolve(true)}
+function fmMat(id,d,Q,tries){
+  if(!d)return Promise.resolve(true);
+  var cur=D.mats.filter(function(m){return m.id===id})[0],drop=function(){if(FM.mv[id]===d){delete FM.mv[id];delete FM.redo[id]}};
+  if(!cur||(cur.orderId&&fmShut(D.orders.filter(function(o){return o.id===cur.orderId})[0]))){Q.shut[cur?oNo(cur.orderId):'؟']=1;drop();return Promise.resolve(true)}
+  if((cur.expected||'')===d){drop();return Promise.resolve(true)}
+  if(FM.redo[id]!==undefined&&(cur.expected||'')!==FM.redo[id]){Q.other[matTxt(cur)]=1;drop();return Promise.resolve(true)}
   var r=Object.assign({},cur,{expected:d});
-  return fmWrite('mats',cur,r,function(t){return fmMat(id,d,skip,t)},tries,function(){logMat(cur,r,'mat.edit','ميعاد وصول: ');delete FM.mv[id];delete FM.redo[id]});
+  return fmWrite('mats',cur,r,function(t){return fmMat(id,d,Q,t)},tries,function(){Q.ok++;logMat(cur,r,'mat.edit','ميعاد وصول: ');drop()});
 }
-function lockedId(oid){return !!oid&&isLocked(orderOf(oid))}
 function vFill(){
   var all=fmOpen(),ord=all.filter(function(x){return Object.keys(fmGaps(x)).length||FM.v[x.o.id]}),mt=all.filter(function(x){return (x.t.prod<x.t.qty||!x.rows.length)&&x.short.length}),mm=mt.filter(function(x){return x.noDate});
   var cnt=function(k){return ord.filter(function(x){return fmGaps(x)[k]}).length};
   var sv=h('button',{class:'btn primary fm-sv',type:'button',onclick:fmSave});
-  function upd(){var c=fmDirty();sv.disabled=FM.busy||!c;sv.textContent=FM.busy?'جاري الحفظ...':(c?'احفظ '+c+' تعديل':'احفظ')}
+  function upd(){var c=fmDirty();sv.disabled=FM.busy||!c;sv.textContent=FM.busy?'جاري الحفظ... '+(FM.at||''):(c?'احفظ '+c+' تعديل':'احفظ')}
   function pick(k,v){return function(){FM[k]=v;if(k==='m')FM.f='all';FM.msg='';render()}}
   function chip(k,v,t){return h('button',{class:'chip',type:'button','aria-pressed':String(FM[k]===v),onclick:pick(k,v)},t)}
   var bar=[h('div',{class:'bar'},h('span',{class:'small-t'},'القسم:'),[['all','الكل'],['steel','حديد'],['bracket','BRACKET']].map(function(c){return h('button',{class:'chip',type:'button','aria-pressed':String(S.dv===c[0]),onclick:function(){S.dv=c[0];render()}},c[1])})),
@@ -3632,7 +3642,7 @@ function vFill(){
   if(FM.m==='ord'){
     var L=ord.filter(function(x){return FM.f==='all'||fmGaps(x)[FM.f]||FM.v[x.o.id]});
     body=!L.length?empty('مفيش ناقص هنا ✓','كل الأوردرات المفتوحة بياناتها كاملة.'):h('div',{class:'fm'},h('datalist',{id:'fm-cl'},clientList().map(function(c){return h('option',{value:c})})),L.map(function(x){var o=x.o,g=fmGaps(x),v=FM.v[o.id]||{},u=fmUndecided(x);
-      function set(k){return function(e){var w=FM.v[o.id]||(FM.v[o.id]={});w[k]=e.target.value.trim()?e.target.value:'';if(!w.due&&!w.client&&!w.fin)delete FM.v[o.id];e.target.classList.toggle('set',!!e.target.value);upd()}}
+      function set(k){return function(e){var w=FM.v[o.id]||(FM.v[o.id]={no:o.no});if(k==='fin'){w.ask={};u.forEach(function(c){w.ask[c.it.id]=finOf(c.it)})}w[k]=e.target.value.trim()?e.target.value:'';if(!w.due&&!w.client&&!w.fin)delete FM.v[o.id];e.target.classList.toggle('set',!!e.target.value);upd()}}
       function cell(t,el,done){return h('div',{class:'fm-c'},h('span',{class:'small-t'},t),el||h('b',done==null?null:{'data-noi18n':''},done||'✓'))}
       var brk=isBr(o);
       return h('div',{class:'fm-r'+(isPri(o)?' pri':'')},
@@ -3645,7 +3655,7 @@ function vFill(){
     body=!M.length?empty('مفيش ناقص هنا ✓','كل الخامات الناقصة ليها ميعاد وصول.'):h('div',{class:'fm'},M.map(function(x){var o=x.o,ms=x.short.filter(function(m){return FM.f==='allm'||!m.expected||FM.mv[m.id]}),ins=[];
       function put(m,val){if(val&&val!==(m.expected||'')){if(FM.redo[m.id]===undefined)FM.redo[m.id]=m.expected||'';FM.mv[m.id]=val}else{delete FM.mv[m.id];delete FM.redo[m.id]}}
       return h('div',{class:'fm-m'+(isPri(o)?' pri':'')},h('div',{class:'fm-h'},h('button',{class:'fm-o',type:'button',onclick:function(){openDetail(o.id)}},h('span',null,h('b',{'data-noi18n':''},o.no),' ',dTag(o),priFlag(o)),h('small',{'data-noi18n':''},[clientOf(o),pj(o)].filter(Boolean).join(' · ')||'—')),
-          h('div',{class:'fm-c'},h('span',{class:'small-t'},'لكل خامات الأوردر'),h('input',{class:'in',type:'date',min:'2020-01-01',max:'2099-12-31',disabled:FM.busy,value:FM.ov[o.id]||'','aria-label':'ميعاد كل خامات '+o.no,onchange:function(e){var val=e.target.value;if(val&&fmDateBad(val))return;FM.ov[o.id]=val;ins.forEach(function(p){if(p.m.expected)return;p.i.value=val;p.i.classList.toggle('set',!!val);put(p.m,val)});upd()}}))),
+          h('div',{class:'fm-c'},h('span',{class:'small-t'},'لكل خامات الأوردر'),h('input',{class:'in',type:'date',min:'2020-01-01',max:'2099-12-31',disabled:FM.busy,value:FM.ov[o.id]||'','aria-label':'ميعاد كل خامات '+o.no,onchange:function(e){var val=e.target.value;if(val&&fmDateBad(val))return;var old=FM.ov[o.id]||'';FM.ov[o.id]=val;/* a date typed on one material stays */ins.forEach(function(p){if(p.m.expected||(FM.mv[p.m.id]&&FM.mv[p.m.id]!==old))return;p.i.value=val;p.i.classList.toggle('set',!!val);put(p.m,val)});upd()}}))),
         ms.map(function(m){var i=h('input',{class:'in'+(FM.mv[m.id]?' set':''),type:'date','data-c':'mat',min:'2020-01-01',max:'2099-12-31',value:FM.mv[m.id]||m.expected||'',disabled:FM.busy,'aria-label':'ميعاد وصول '+m.name,oninput:function(e){put(m,e.target.value);i.classList.toggle('set',!!FM.mv[m.id]);upd()},onkeydown:key});ins.push({m:m,i:i});
           return h('div',{class:'fm-l'},h('div',null,h('span',{'data-noi18n':''},matTxt(m)),h('small',null,h('span',null,'الناقص'),' ',h('b',{class:'num'},fq(matState(m).sh)),' ',h('span',{'data-noi18n':''},m.unit||''),m.reqDate?null:h('span',{class:'fm-nr'},' · ',h('span',null,'لم يُطلب')))),i)}))}));
   }
@@ -5722,6 +5732,16 @@ PAT.slice().forEach(function(t){var k=t[0].source;if(k.indexOf('جلفنة')<0||
   PAT.push([new RegExp(k.replace(/جلفنة/g,'بودر'),t[0].flags),typeof t[1]==='string'?pwEn(t[1]):function(){return pwEn(t[1].apply(null,arguments))}])});
 Object.assign(FULL,{"🧩 كمّل الناقص": "🧩 Fill missing data", "ميعاده قرّب ولسه مش جاهز": "Due soon and not ready", "التسجيل اليومي": "Daily recording", "لسه مفيش تسجيل النهارده": "Nothing recorded yet today", "النهارده إجازة": "Day off today", "آخر تسجيل": "Last record", "تنبيه": "Reminder", "الحديد والبراكت ما سجّلوش حاجة النهارده": "Steel and Bracket recorded nothing today", "البراكت ما سجّلش حاجة النهارده": "Bracket recorded nothing today", "الحديد ما سجّلش حاجة النهارده": "Steel recorded nothing today", "اكتب الناقص بس وسيب اللي مش متأكد منه فاضي، وبعدين دوس «احفظ» مرة واحدة. اللي مكتوب قبل كده مش بيتغيّر من هنا.": "Fill only what is missing, leave what you are not sure about empty, then press Save once. Data that is already filled is not changed from here.", "اكتب ميعاد وصول الخامة. الخانة اللي جنب رقم الأوردر بتملا كل خاماته اللي من غير ميعاد.": "Type the arrival date of the material. The box beside the order number fills all its materials that have no date.", "مفيش ناقص هنا ✓": "Nothing is missing here ✓", "كل الأوردرات المفتوحة بياناتها كاملة.": "All open orders have complete data.", "كل الخامات الناقصة ليها ميعاد وصول.": "All short materials have an arrival date.", "لكل خامات الأوردر": "For all materials of the order", "— اختار —": "— choose —", "بدون تشطيب (متأكد)": "No finish (confirmed)", "ميعاد التسليم": "Delivery date", "لم يُطلب": "Not requested", "احفظ": "Save", "جاري الحفظ...": "Saving...", "فيه تاريخ وصول مش مظبوط. راجعه.": "One arrival date is not right. Check it.", "اتأكد إن الأوردر بدون تشطيب": "Confirmed: the order has no finish", "كمّل الناقص": "Fill missing data"});
 PAT.unshift([/^ميعاده قرّب ولسه مش جاهز \((\d+)\)$/g,function(m,a){return 'Due soon and not ready ('+a+')'}]);
+PAT.unshift([/^جاري الحفظ\.\.\. (\d+ \/ \d+)$/g,function(m,a){return 'Saving... '+a}]);
+PAT.unshift([/ما اتحفظش لأن الأوردر اتقفل أو اتلغى أو اتمسح: /g,function(m,a){return 'Not saved, the order was closed, cancelled or deleted: '}]);
+PAT.unshift([/فيه رسومات اتسلّم منها قطع، فما اتغيّرتش لجلفنة\. راجعها من الأوردر: /g,function(m,a){return 'Some drawings were already partly delivered, so they were not changed to galvanizing. Check them in the order: '}]);
+PAT.unshift([/^ميعاد كل خامات (.+)$/g,function(m,a){return 'Arrival date of all materials, order '+a}]);
+PAT.unshift([/^ميعاد وصول (.+)$/g,function(m,a){return 'Arrival date '+a}]);
+PAT.unshift([/^ميعاد التسليم (\d.*)$/g,function(m,a){return 'Delivery date '+a}]);
+PAT.unshift([/^التشطيب (\d.*)$/g,function(m,a){return 'Finish '+a}]);
+PAT.unshift([/^العميل (\d.*)$/g,function(m,a){return 'Client '+a}]);
+PAT.unshift([/اتأكد إن الأوردر بدون تشطيب/g,function(m,a){return 'Confirmed: no finish'}]);
+PAT.unshift([/ميعاد التسليم: كان/g,function(m,a){return 'Delivery date: was'}]);
 PAT.unshift([/^📝 بيانات الأوردرات \((\d+)\)$/g,function(m,a,b){return '📝 Order data ('+a+')'}]);
 PAT.unshift([/^📦 مواعيد وصول الخامات \((\d+)\)$/g,function(m,a,b){return '📦 Material arrival dates ('+a+')'}]);
 PAT.unshift([/^من غير ميعاد وصول \((\d+)\)$/g,function(m,a,b){return 'No arrival date ('+a+')'}]);

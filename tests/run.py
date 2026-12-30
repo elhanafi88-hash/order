@@ -38,6 +38,20 @@ class Page:
     def store(s): return json.loads(s.p.evaluate("localStorage.getItem('mx-steel-v1')"))
     def close(s): s.c.close()
 
+# a small stand-in for the online database, to try conflicts and lost internet
+STUB = """window.mkdb=function(D,opt){opt=opt||{};var st={};Object.keys(D).forEach(c=>{st[c]={};D[c].forEach(r=>{var x=JSON.parse(JSON.stringify(r));delete x.id;st[c][r.id]=x})});var L={};
+ var W={st:st,sets:[],before:null,getFail:false,getHang:false,lat:opt.lat||0};window.W=W;
+ var wait=()=>new Promise(r=>setTimeout(r,W.lat));
+ W.emit=c=>{(L[c]||[]).forEach(f=>f({docs:Object.keys(st[c]||{}).map(i=>({id:i,data:()=>JSON.parse(JSON.stringify(st[c][i]))}))}))};
+ W.db={collection:c=>({onSnapshot:(cb)=>{(L[c]=L[c]||[]).push(cb);setTimeout(()=>W.emit(c),5);return()=>{}}}),
+ doc:p=>{var [c,i]=p.split('/');return{set:async(d,o)=>{W.sets.push([p,o&&o.expect]);await wait();if(W.before){var r=W.before(c,i,d,o);if(r instanceof Error)throw r;if(r&&r.then)await r}
+   st[c]=st[c]||{};if(o&&'expect' in o&&o.expect!==undefined){var cur=st[c][i];if(!cur||(cur.updatedAt||'')!==(o.expect||'')){var e=new Error('c');e.code='conflict';throw e}}
+   st[c][i]=JSON.parse(JSON.stringify(d));if(!W.noEmit)setTimeout(()=>W.emit(c),1)},
+  get:async()=>{await wait();if(W.getFail)throw new Error('offline');return st[c]&&st[c][i]?Object.assign({id:i},JSON.parse(JSON.stringify(st[c][i]))):null},delete:async()=>{delete st[c][i]}}}};return W.db}"""
+def shared(br, base, d=None):
+    p = Page(br, base, d=d); p.p.evaluate(STUB + ';0'); p.p.evaluate("()=>{window.MX_SHARED={signedIn:true,role:'manager',active:true,email:'a@x',p:[]}}")
+    p.p.evaluate('d=>{window.mkdb(d)}', d or data()); p.e('boot(W.db)'); p.p.wait_for_timeout(500); p.e("S.tab='fill';render()"); return p
+
 def names():
     """two functions of the page with the same name: the later one silently replaces the first"""
     s = open(os.path.join(ROOT, 'index.html'), encoding='utf8').read(); bad = []
@@ -80,10 +94,28 @@ def run(br, base):
     p.p.fill('[aria-label="ميعاد التسليم 3001"]', day(-20)); p.p.select_option('[aria-label="التشطيب 3003"]', 'none'); p.p.fill('[aria-label="العميل 3003"]', 'NEWCO')
     p.e("D.orders.filter(o=>o.id==='s3')[0].client='OTHER'"); p.p.click('.fm-sv'); p.p.wait_for_timeout(600); o = {x['id']: x for x in p.store()['orders']}
     check('fill: date saved, nothing else changed', o['s1']['due'] == day(-20) and o['s1']['items'] == want['orders'][0]['items'], o['s1'])
-    check('fill: never replaces what somebody else wrote', o['s3']['client'] == 'OTHER' and o['s3'].get('finOk') is True, o['s3'])
+    check('fill: never replaces what somebody else wrote', o['s3']['client'] == 'OTHER' and o['s3'].get('finOk') == ['s3-0'], o['s3'])
     check('fill: written in the log', len(p.store()['log']) >= 2)
     p.e("FM.m='mat';FM.f='all';render()"); p.p.fill('.fm-h input', day(-5)); p.p.click('.fm-sv'); p.p.wait_for_timeout(500); m = {x['id']: x['expected'] for x in p.store()['mats']}
     check('fill: arrival date only where it was empty', m == dict(m1=day(-5), m2=day(-9)), m); check('fill without errors', not p.err, p.err); p.close()
+    # fill missing data on the shared database
+    def go(act, d=None, fill=lambda p: p.p.fill('[aria-label="ميعاد التسليم 3001"]', day(-20)), ms=700):
+        p = shared(br, base, d); fill(p); p.p.evaluate(act); p.p.wait_for_timeout(200); p.p.click('.fm-sv'); p.p.wait_for_timeout(ms)
+        r = dict(o=p.p.evaluate('W.st.orders'), m=p.p.evaluate('W.st.mats'), busy=p.e('FM.busy'), left=p.e('fmDirty()'), msg=p.e('FM.msg'), bad=p.e('FM.bad'), err=p.err[:]); p.close(); return r
+    r = go("()=>{W.n=0;W.before=(c,i)=>{if(c=='orders'&&!W.n++){W.st.orders[i].notes='OTHERS';W.st.orders[i].updatedAt='z'}}}")
+    check('shared: conflict keeps both changes', r['o']['s1'].get('notes') == 'OTHERS' and r['o']['s1']['due'] == day(-20) and not r['busy'] and not r['left'] and not r['err'], r)
+    r = go("()=>{W.n=0;W.getFail=true;W.before=(c,i)=>{if(c=='orders'&&!W.n++)W.st.orders[i].updatedAt='z'}}", ms=1500)
+    check('shared: lost internet does not hang and keeps the typing', not r['busy'] and r['left'] == 1 and r['bad'] and not r['msg'], r)
+    r = go("()=>{W.before=()=>{var e=new Error('x');e.code='permission-denied';return e}}")
+    check('shared: refused save keeps the typing', not r['busy'] and r['left'] == 1 and not r['msg'], r)
+    for st in ('closed', 'cancel'):
+        r = go("()=>{Object.assign(W.st.orders.s1,{status:'%s',updatedAt:'q'});W.emit('orders')}" % st)
+        check(f'shared: nothing written on an order that became {st}', not r['o']['s1']['due'] and not r['msg'] and '3001' in r['bad'], r)
+    d = data(); d['orders'].append(order('s9', '3009', 'steel', [(5, 'none'), (6, 'tbc')]))
+    r = go("()=>{W.st.orders.s9.items[1].finish='none';W.st.orders.s9.updatedAt='q';W.emit('orders')}", d, lambda p: p.p.select_option('[aria-label="التشطيب 3009"]', 'galv'))
+    check('shared: finish set by somebody else is not replaced', [i['finish'] for i in r['o']['s9']['items']] == ['none', 'none'] and not r['msg'], r)
+    r = go("()=>{W.st.mats.m1.expected='2030-01-01';W.st.mats.m1.updatedAt='q';W.emit('mats')}", None, lambda p: (p.e("FM.m='mat';render()"), p.p.fill('.fm-h input', day(-5))))
+    check('shared: arrival date set by somebody else is not replaced', r['m']['m1']['expected'] == '2030-01-01' and not r['msg'], r)
     # every division button filters its own sheet
     p = Page(br, base)
     for t in ('schedule', 'tracking', 'attention', 'fill'):
