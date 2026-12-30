@@ -351,6 +351,9 @@ tr.og td.oh.click:nth-child(2){min-width:170px}
 @media(max-width:1100px){.db-cols{grid-template-columns:repeat(2,minmax(0,1fr))}}
 @media(max-width:820px){.db-top,.db-cols{grid-template-columns:minmax(0,1fr)} .db-stages,.db-wk.four{grid-template-columns:repeat(2,minmax(0,1fr))} .db-hv{font-size:52px}}
 /* workshop screen */
+.dv-w{max-width:640px;margin:0 auto 14px} .dv{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px} .dv-h{margin-top:6px}
+.dv-b{display:flex;flex-direction:column;align-items:center;justify-content:center;min-height:58px;padding:6px;border:2px solid var(--line);border-radius:12px;background:var(--surface);color:var(--ink);cursor:pointer} .dv-b b{font-size:17px} .dv-b small{color:inherit;opacity:.8}
+.dv-b[aria-pressed="true"]{background:var(--ink);border-color:var(--ink);color:var(--bg)} .dv-b.bracket[aria-pressed="true"]{background:var(--s-back);border-color:var(--s-back);color:#fff}
 .sw-acts{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px;max-width:640px;margin-inline:auto}
 .sw-act{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:6px;min-height:128px;padding:12px;border:2px solid var(--c);border-radius:14px;background:color-mix(in srgb,var(--c) 12%,var(--surface));color:var(--ink);cursor:pointer} .sw-act b{font-size:20px;text-align:center} .sw-ic{font-size:34px;line-height:1.2}
 .sw-day,.sw-hd,.sw-q,.sw-list,.sw-items,.sw-ot,.sw-save,.sw-ok,.sw-err{max-width:640px;margin-inline:auto} .sw-day{margin-top:16px}
@@ -3063,6 +3066,16 @@ function swSave(){
     var said=SW.warn;function end(t){if(SW.warn===said)SW.warn=t;if(!SW.act)sched()}
     putNote(r,f).then(function(){end('')},function(){end('التسليم اتحفظ، بس ملف الإذن ما اترفعش. ارفعه من «📄 أذونات التسليم».')})});
 }
+/* the two divisions on the phone screens (workshop and order view). The choice is kept per account on the device; it narrows the lists only: a typed search always looks in both divisions, and each row shows its division; the head of BRACKET starts on his own division. */
+var DVP='';
+function dvHead(){var a=String((window.MX_SHARED||{}).name||curUser()||'').trim().toUpperCase().split(/\s+/)[0];return !!a&&OWNERS.bracket.some(function(b){return b.split(' ')[0]===a})}
+function dvPick(){if(DVP)return DVP;var v=lsGet('mx-dv');return v==='all'||v==='steel'||v==='bracket'?v:(dvHead()?'bracket':'all')}
+function dvIn(o){var d=dvPick();return d==='all'||divOf(o)===d}
+function dvBar(fn){
+  var cur=dvPick(),c={all:0,steel:0,bracket:0};V.list.forEach(function(x){if(!x.closed){c.all++;c[divOf(x.o)]++}});
+  return h('div',{class:'dv-w'},h('div',{class:'dv',role:'group','aria-label':'القسم'},[['all','الكل'],['steel','حديد'],['bracket','براكت']].map(function(t){return h('button',{class:'dv-b '+t[0],type:'button','aria-pressed':String(cur===t[0]),onclick:function(){DVP=t[0];lsPut('mx-dv',t[0]);fn()}},h('b',null,t[1]),h('small',null,h('span',{class:'num'},fq(c[t[0]])),' ',h('span',null,'مفتوح')))})),
+    cur==='bracket'?h('div',{class:'small-t dv-h'},h('span',null,'مسؤول القسم'),': ',h('b',{'data-noi18n':''},OWNERS.bracket.join(' · '))):null);
+}
 function vShop(){
   if(SW.act&&!swMay(SW.act))swReset('');
   var td=today(),out=[];
@@ -3070,12 +3083,12 @@ function vShop(){
   if(SW.warn&&!SW.act)out.push(h('div',{class:'sw-warn',role:'alert'},SW.warn));
   if(!SW.act){
     var nm0=D.deliv.filter(noNote).length;
-    out.push(h('div',{class:'sw-acts'},SHA.filter(function(a){return swMay(a[0])}).map(function(a){return h('button',{class:'sw-act',type:'button',style:'--c:var(--s-'+a[3]+')',onclick:function(){swReset(a[0]);SW.ok='';SW.warn='';render()}},h('span',{class:'sw-ic','aria-hidden':'true'},a[1]),h('b',null,a[2]))})),
+    out.push(dvBar(render),h('div',{class:'sw-acts'},SHA.filter(function(a){return swMay(a[0])}).map(function(a){return h('button',{class:'sw-act',type:'button',style:'--c:var(--s-'+a[3]+')',onclick:function(){swReset(a[0]);SW.ok='';SW.warn='';render()}},h('span',{class:'sw-ic','aria-hidden':'true'},a[1]),h('b',null,a[2]))})),
       h('button',{class:'sw-note',type:'button',onclick:function(){NT.f=nm0?'miss':'all';NT.q='';openNotes(null,'deliv')}},h('b',null,'📄 أذونات التسليم'),h('span',{class:'small-t'},nm0?'محتاج إذن: '+nm0:'رفع وتنزيل')));
     var L=[];function put(r,d,ls,nm){var o=orderOf(r.orderId);if(d===td&&o)L.push([r.createdAt||'',nm,o,sumLines(ls)])}
     D.prod.forEach(function(r){if(r.type!=='pack')put(r,r.date,r.lines,'إنتاج')});D.galv.forEach(function(r){put(r,r.date,r.lines,'راح الجلفنة');(r.returns||[]).forEach(function(y){put(r,y.date,y.lines,'رجع من الجلفنة')})});D.deliv.forEach(function(r){put(r,r.date,r.lines,'تسليم')});
     L.sort(function(a,b){return b[0].localeCompare(a[0])});
-    out.push(h('section',{class:'panelbox sw-day'},h('h2',{class:'sec'},'اتسجّل النهارده'),L.length?L.map(function(l){return h('div',{class:'sw-l'},h('span',null,l[1]),h('b',{'data-noi18n':''},l[2].no),h('span',{class:'num'},fq(l[3])+' قطعة'))}):h('div',{class:'small-t'},'لسه مفيش حاجة اتسجّلت النهارده.'),
+    out.push(h('section',{class:'panelbox sw-day'},h('h2',{class:'sec'},'اتسجّل النهارده'),L.length?L.map(function(l){return h('div',{class:'sw-l'},h('span',null,l[1]),h('span',null,h('b',{'data-noi18n':''},l[2].no),' ',dTag(l[2])),h('span',{class:'num'},fq(l[3])+' قطعة'))}):h('div',{class:'small-t'},'لسه مفيش حاجة اتسجّلت النهارده.'),
       L.length?h('div',{class:'small-t'},'لو في رقم غلط، كلّم المدير يصلّحه.'):null));
     return out;
   }
@@ -3088,12 +3101,12 @@ function vShop(){
     var live=V.list.filter(function(y){return !y.closed}).map(function(y){return {x:y,rows:y.o.status==='hold'?[]:swRows(SW.act,y)}});
     var list=function(){
       box.textContent='';var q=pdoClean(SW.q).toLowerCase();
-      var m=live.filter(function(z){var o=z.x.o;return !q||(o.no+' '+pj(o)+' '+(o.title||'')+' '+clientOf(o)).toLowerCase().indexOf(q)>=0}),ok=m.filter(function(z){return z.rows.length});
-      ok.slice(0,25).forEach(function(z){var o=z.x.o;box.appendChild(h('button',{class:'sw-o',type:'button',onclick:function(){swPick(o.id)}},h('span',{class:'sw-on','data-noi18n':''},h('b',null,o.no),h('small',null,[clientOf(o),pj(o)].filter(Boolean).join(' · '))),h('span',{class:'sw-oq'},h('b',{class:'num'},fq(z.rows.reduce(function(s,r){return s+r.max},0))),h('small',null,'قطعة'))))});
+      var m=live.filter(function(z){var o=z.x.o;return !q?dvIn(o):(o.no+' '+pj(o)+' '+(o.title||'')+' '+clientOf(o)).toLowerCase().indexOf(q)>=0}),ok=m.filter(function(z){return z.rows.length});
+      ok.slice(0,25).forEach(function(z){var o=z.x.o;box.appendChild(h('button',{class:'sw-o',type:'button',onclick:function(){swPick(o.id)}},h('span',{class:'sw-on'},h('span',null,h('b',{'data-noi18n':''},o.no),' ',dTag(o)),h('small',{'data-noi18n':''},[clientOf(o),pj(o)].filter(Boolean).join(' · '))),h('span',{class:'sw-oq'},h('b',{class:'num'},fq(z.rows.reduce(function(s,r){return s+r.max},0))),h('small',null,'قطعة'))))});
       if(ok.length>25)box.appendChild(h('div',{class:'small-t'},'في أوردرات تانية. اكتب الرقم عشان توصل أسرع.'));
       if(!ok.length)box.appendChild(h('div',{class:'empty'},h('b',null,m.length&&q?'الأوردر موجود، بس مفيش قطع ينفع تتسجّل هنا':'مفيش أوردرات هنا'),m.length&&q&&SW.act!=='prod'?'اتأكد إن الخطوة اللي قبلها اتسجّلت.':''));
     };
-    list();out.push(qi,box);return out;
+    list();out.push(dvBar(function(){SW.q='';render()}),qi,box);return out;
   }
   var rows=swRows(SW.act,x),btn,sum=function(){var t=0;rows.forEach(function(z){t+=Math.max(0,n(SW.vals[z.c.it.id]))});btn.textContent=SW.busy?'جاري الحفظ...':(t>0?'احفظ '+fq(r3(t))+' قطعة':'احفظ')};
   btn=h('button',{class:'btn primary sw-save',type:'button',disabled:SW.busy,onclick:swSave});
@@ -3497,13 +3510,14 @@ function showText(x,lang){var o=x.o,w=showWhen(x),en=(lang||uiLang())==='en',T=f
 function vShow(){
   if(S.voh){var ho=orderByNo(S.voh)||D.orders.filter(function(o){return o.no===S.voh})[0];if(ho){S.vo=ho.id;S.voh=''}}
   var box=h('div',{class:'sw-list'}),qi=h('input',{class:'in sw-q',id:'vo-q',type:'search',inputmode:'search',autocomplete:'off',placeholder:'اكتب رقم الأوردر أو اسم المشروع','aria-label':'رقم الأوردر',value:S.voq||'',oninput:function(e){S.voq=e.target.value;S.vo='';S.voh='';list();if(body.firstChild)body.textContent=''},onkeydown:function(e){if(e.key==='Enter'){var m=find();var ex=orderByNo(S.voq);if(ex)showPick(ex.id);else if(m.length===1)showPick(m[0].o.id)}}}),body=h('div');
-  function find(){var q=pdoClean(S.voq||'').toLowerCase();return q?V.list.filter(function(x){var o=x.o;return x.st!=='cancel'&&(o.no+' '+pj(o)+' '+(o.title||'')+' '+clientOf(o)).toLowerCase().indexOf(q)>=0}):[]}
-  function list(){box.textContent='';if(S.vo)return;var m=find();
-    m.slice(0,12).forEach(function(x){var o=x.o;box.appendChild(h('button',{class:'sw-o',type:'button',onclick:function(){showPick(o.id)}},h('span',{class:'sw-on','data-noi18n':''},h('b',null,o.no),h('small',null,[clientOf(o),pj(o)].filter(Boolean).join(' · '))),pill(x.st)))});
-    if(m.length>12)box.appendChild(h('div',{class:'small-t'},'في أوردرات تانية. اكتب الرقم عشان توصل أسرع.'));
+  function find(){var q=pdoClean(S.voq||'').toLowerCase();return q?V.list.filter(function(x){var o=x.o;return x.st!=='cancel'&&(o.no+' '+pj(o)+' '+(o.title||'')+' '+clientOf(o)).toLowerCase().indexOf(q)>=0}):dvPick()==='all'?[]:V.list.filter(function(x){return !x.closed&&dvIn(x.o)})}
+  function list(){box.textContent='';if(S.vo)return;var q=(S.voq||'').trim(),m=find(),mx=q?12:40;
+    m.slice(0,mx).forEach(function(x){var o=x.o;box.appendChild(h('button',{class:'sw-o',type:'button',onclick:function(){showPick(o.id)}},h('span',{class:'sw-on'},h('span',null,h('b',{'data-noi18n':''},o.no),' ',dTag(o)),h('small',{'data-noi18n':''},[clientOf(o),pj(o)].filter(Boolean).join(' · '))),pill(x.st)))});
+    if(m.length>mx)box.appendChild(h('div',{class:'small-t'},'في أوردرات تانية. اكتب الرقم عشان توصل أسرع.'));
     if(!m.length)box.appendChild(h('div',{class:'empty'},(S.voq||'').trim()?h('b',null,'مفيش أوردر بالرقم أو الاسم ده'):h('b',null,'اكتب رقم الأوردر وشوف وصل لفين')))}
   list();
-  var x=S.vo&&V.by[S.vo];if(!x)return [h('div',{class:'vo-top'},qi,box),body];
+  var dvb=dvBar(function(){S.vo='';S.voq='';S.voh='';try{history.replaceState(null,'','#show')}catch(e){}render()});
+  var x=S.vo&&V.by[S.vo];if(!x)return [h('div',{class:'vo-top'},dvb,qi,box),body];
   var o=x.o,w=showWhen(x),steps=showSteps(x),last=x.lastMove,msg=h('span',{class:'small-t',role:'status'}),warn=[];
   if(!x.closed&&x.short.length)warn.push('خامات ناقصة ('+x.short.length+')'+(x.matDate?' · متوقع توصل '+fd(x.matDate):' من غير ميعاد وصول'));
   if(!x.closed&&x.t.fail>0)warn.push('قطع مرفوضة في الفحص: '+fq(x.t.fail));
@@ -3512,7 +3526,7 @@ function vShow(){
   x.rows.forEach(function(c){c.plan.forEach(function(b){if(b.st!=='done')pl.push([b.date,c.it.name,b.qty-b.got,b.st])})});pl.sort(function(a,b){return (a[0]||'9').localeCompare(b[0]||'9')});
   var fs=docsOf(o.id).filter(function(d){return d.kind==='order'||d.kind==='drawing'||d.kind==='dn'});
   body=h('div',{class:'vo'},
-    h('section',{class:'panelbox vo-h'},h('div',{class:'vo-no'},h('b',{'data-noi18n':''},o.no),' ',pill(x.st),priFlag(o)),h('div',{class:'vo-pj','data-noi18n':''},[clientOf(o),pj(o)].filter(Boolean).join(' · ')||'—'),
+    h('section',{class:'panelbox vo-h'},h('div',{class:'vo-no'},h('b',{'data-noi18n':''},o.no),' ',dTag(o),' ',pill(x.st),priFlag(o)),h('div',{class:'vo-pj','data-noi18n':''},[clientOf(o),pj(o)].filter(Boolean).join(' · ')||'—'),
       h('div',{class:'small-t'},last?'آخر حركة '+fd(last):'لسه مفيش حركة متسجّلة')),
     h('section',{class:'vo-when '+w.k},h('span',null,'التسليم'),h('b',{class:'num'},w.big),h('span',{class:'vo-t'},w.t),w.est?h('span',{class:'small-t'},'المتوقع حسب السيستم: '+fd(w.est)+(x.noDate?' (مش مضمون لحد وصول الخامات)':'')):null),
     h('section',{class:'panelbox vo-w'},h('h2',{class:'sec'},'وصل لفين'),h('ol',{class:'vo-s'},steps.map(function(s){return h('li',{class:s[2]},h('span',{class:'vo-i','aria-hidden':'true'},s[2]==='done'?'✓':s[0]),h('b',null,s[1]),h('span',{class:'num'},s[3]),h('span',{class:'vo-l'},s[2]==='done'?'خلص':(s[2]==='now'?'شغال':'لسه')))})),
@@ -3524,7 +3538,7 @@ function vShow(){
       !dl2.length&&!pl.length?h('div',{class:'small-t'},'لسه مفيش تسليمات.'):null),
     h('section',{class:'panelbox'},h('h2',{class:'sec'},'الملفات'),fs.length?fs.slice(0,15).map(function(d){return h('div',{class:'vo-d'},h('span',{class:'nt-n','data-noi18n':''},d.name),h('button',{class:'btn small',type:'button',onclick:function(){viewDoc(d)}},'عرض'))}):h('div',{class:'small-t'},'مفيش ملفات.'),
       h('div',{class:'actions'},waBtn(function(){openCard(function(){return orderCard(V.by[o.id]||x)},function(l){return showText(V.by[o.id]||x,l)},'PDO_'+String(o.no).replace(/[^\w.-]/g,'_'))}),mayChat()?h('button',{class:'btn',type:'button',onclick:function(){draftSet(/^\s*(#\S+)?\s*$/.test(CH.draft)?'#'+o.no+' ':CH.draft.replace(/\s*$/,'')+' #'+o.no+' ');go('chat');setTimeout(function(){if(CH.el)CH.el.ta.focus()},60)}},'💬 اكتب عنه في الشات'):null,h('button',{class:'btn',type:'button',onclick:function(){(navigator.clipboard?navigator.clipboard.writeText(showText(x)):Promise.reject()).then(function(){msg.textContent='✓ اتنسخ'},function(){msg.textContent='تعذر النسخ'})}},'نسخ'),msg)));
-  return [h('div',{class:'vo-top'},qi,box),body];
+  return [h('div',{class:'vo-top'},dvb,qi,box),body];
 }
 /* ===== end ORDER VIEW ===== */
 var VIEWS={show:vShow,chat:vChat,new:vNewOrder,shop:vShop,attention:vAttention,entry:vEntry,files:vFiles,tracking:vTracking,purchase:vPurchase,dashboard:vDashboard,orders:vOrders,production:function(){return stageSection('prod')},schedule:vSchedule,materials:vMaterials,store:vStore,galvanizing:vGalv,
@@ -5444,6 +5458,7 @@ Object.assign(FULL,{"⏳ جاري حفظ الأوردر": "⏳ Saving order", "�
 Object.assign(FULL,{"👁 عرض الأوردر": "👁 Order view", "مفيش أوردر بالرقم أو الاسم ده": "No order with this number or name", "اكتب رقم الأوردر وشوف وصل لفين": "Type an order number to see where it is", "وصل لفين": "Progress", "التسليمات": "Deliveries", "لسه مفيش تسليمات.": "No deliveries yet.", "مفيش ملفات.": "No files.", "📄 الإذن": "📄 Note", "لسه مفيش حركة متسجّلة": "No movement recorded yet", "لسه مفيش ميعاد تسليم متحدد": "No delivery date set yet", "التسليم النهارده": "Delivery is today", "الأوردر مقفول": "The order is closed", "الأوردر اتسجّل": "Order received", "خلص": "Done", "شغال": "In progress", "لسه": "Pending", "مشاهدة بس: عرض الأوردر (لمدراء المشاريع)": "View only: order view (for project managers)"});
 Object.assign(FULL,{"الأوردرات لسه بتتحمّل. استنى ثواني وجرّب تاني.":"Orders are still loading. Wait a few seconds and try again."});
 Object.assign(FULL,{"عرض الأوردر":"Order view","تسجيل الورشة":"Workshop"});
+Object.assign(FULL,{"براكت":"Bracket","القسم":"Division","مسؤول القسم":"Section head"});
 Object.assign(FULL,{"← رجوع":"← Back"});
 Object.assign(FULL,{"🌐 ترجم": "🌐 Translate", "🌐 عربي ← إنجليزي": "🌐 Arabic → English", "جاري الترجمة...": "Translating...", "الترجمة مش متاحة على الجهاز ده دلوقتي.": "Translation is not available on this device now.", "الرسالة اتبعتت من غير ترجمة. الترجمة مش متاحة على الجهاز ده دلوقتي.": "The message was sent without a translation. Translation is not available on this device now.", "اللي تكتبه بالعربي يظهر بالإنجليزي للكل، والعربي تحته": "What you write in Arabic shows in English for everybody, with the Arabic under it"});
 Object.assign(FULL,{"✓ الصورة اتنسخت": "✓ Picture copied", "✓ الصورة اتحفظت على الجهاز": "✓ Picture saved on the device", "1. افتح واتساب:": "1. Open WhatsApp:", "برنامج واتساب": "WhatsApp program", "2. اختار الشخص أو الجروب.": "2. Choose the person or the group.", "3. دوس Ctrl+V، هتظهر الصورة، ودوس إرسال.": "3. Press Ctrl+V, the picture appears, then press Send.", "3. اسحب الصورة من التنزيلات على الشات، ودوس إرسال.": "3. Drag the picture from Downloads into the chat, then press Send."});
