@@ -172,7 +172,9 @@ def run(br, base):
     p.p.evaluate("()=>{var s=document.getElementById('pinscrim');if(s)s.remove();W.lat=900}"); p.e("stSave('s2',()=>true,o=>{o.begun=today()},'x')"); p.e("holdDialog(orderOf('h1'),closeModal)"); p.p.fill('#hd-note', 'KEEP'); p.p.click('#panel .primary'); p.p.wait_for_timeout(1500)
     check('states shared: a slow save leaves another form open', p.p.input_value('#hd-note') == 'KEEP' and p.p.evaluate('W.st.orders.s2.begun') == day() and p.p.evaluate('W.st.orders.h1.status') == 'active')
     p.p.evaluate("()=>{W.lat=0}"); p.e("closeModal()"); p.p.evaluate("()=>{var s=document.getElementById('pinscrim');if(s)s.remove()}")
-    p.p.evaluate("()=>{window.MX_SHARED.role='shop'}"); p.e('render()'); check('states shared: only a manager gets the buttons', p.p.locator('.osx-r').count() > 0 and p.p.locator('.osx-r .btn').count() == 0); p.close()
+    p.p.evaluate("()=>{window.MX_SHARED.role='shop'}"); p.e('render()'); check('states shared: only a manager gets the buttons', p.p.locator('.osx-r').count() > 0 and p.p.locator('.osx-r .btn').count() == 0)
+    p.p.evaluate("()=>{window.MX_SHARED.p=['state'];W.opt=null;var d=W.db.doc;W.db.doc=p=>{var x=d(p),s=x.set;x.set=(a,o)=>{if(p.startsWith('orders/'))W.opt=o;return s(a,o)};return x}}"); p.e('render()'); n = p.p.locator('.osx-r .btn').count(); p.e("stResume('h2');stSave('h1',()=>true,o=>{o.status='hold'},'x')"); p.p.wait_for_timeout(400)
+    check('states shared: the permission gives the buttons and saves the state only', n > 0 and (p.p.evaluate('W.opt') or {}).get('state') is True, [n, p.p.evaluate('W.opt')]); p.close()
     p = Page(br, base, d=d); p.e("D.orders.filter(o=>o.id=='s2')[0].begun=today();compute()")
     check('states: a start today does not change the report of an earlier day', p.e("(function(){var x=drSnap(addDays(today(),-3)).filter(x=>x.o.id=='s2')[0];return [x.st,x.lastMove,x.started]})()") == ['new', '', ''])
     def form(v):
@@ -181,6 +183,10 @@ def run(br, base):
         return [x for x in p.store()['orders'] if x['id'] == 'h2'][0]
     o = form('active'); check('states: the order form ends a hold properly', o['status'] == 'active' and o['holdDate'] == '' and o['holdLog'][-1]['from'] == day(5), o)
     o = form('hold'); check('states: a hold from the order form gets its date', o['status'] == 'hold' and o['holdDate'] == day() and not p.err, [o, p.err]); p.close()
+    p = shared(br, base); p.e("window.__o=Object.assign({},orderOf('s1'))")
+    p.p.evaluate("()=>{W.st.orders.s1.status='hold';W.st.orders.s1.updatedAt='z'}"); p.e("ordSave(__o,Object.assign({},__o,{due:'2030-01-01'}),function(){window.__said=1})"); p.p.wait_for_timeout(400)
+    check('an old copy never wipes a hold', p.p.evaluate("[W.st.orders.s1.status,W.st.orders.s1.due,!!window.__said]") == ['hold', '', False])
+    s = open(os.path.join(ROOT, 'index.html'), encoding='utf8').read(); check('every order save names its starting copy', "persist('orders',ob)" not in s); p.close()
     # early warning and daily recording
     p = Page(br, base)
     check('order close to its date and not ready is flagged', p.e("V.by.s2.attn.some(a=>a[0]==='risk')") and not p.e("V.by.s1.attn.some(a=>a[0]==='risk')"))
