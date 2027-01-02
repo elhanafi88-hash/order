@@ -381,6 +381,7 @@ button.db-a.rc{width:100%;cursor:pointer} .rc small{display:block;color:var(--mu
 .sw-n{width:100%;min-height:50px;font-size:22px;font-weight:700;text-align:center} .sw-err{font-size:16px;font-weight:600;margin-top:12px}
 .sw-save{display:block;width:100%;min-height:58px;font-size:20px;margin-top:14px;position:sticky;bottom:10px}
 .sw-note{display:flex;justify-content:space-between;align-items:center;gap:10px;width:100%;max-width:640px;margin:12px auto 0;min-height:60px;padding:12px 16px;border:2px solid var(--s-done);border-radius:12px;background:var(--surface);color:var(--ink);cursor:pointer;font-size:18px}
+.osx-b{border-color:var(--s-hold)} .osx-c{max-width:640px;margin:10px auto} .osx-r{display:flex;flex-direction:column;gap:6px;padding:12px 14px;border:1px solid var(--line);border-inline-start:6px solid var(--c);border-radius:10px;background:var(--surface);overflow-wrap:anywhere} .osx-h{display:flex;justify-content:space-between;align-items:flex-start;gap:10px} .osx-h small{color:var(--muted)} .osx-p{flex:none;font-weight:700;padding:4px 10px;border-radius:999px;border:1px solid var(--c);background:color-mix(in srgb,var(--c) 14%,transparent)} .osx-x{font-weight:700} .osx-r .btn{min-height:46px}
 .sw-note.pw{border:1px dashed var(--s-galv);min-height:52px;font-size:16px}
 .sw-warn{max-width:640px;margin:0 auto 12px;padding:12px 14px;border:1px solid var(--soon);border-radius:10px;color:var(--soon);font-weight:600}
 .sw-fb{display:flex;flex-direction:column;align-items:center;gap:2px;width:100%;min-height:54px;border-style:dashed;white-space:normal;overflow-wrap:anywhere} .sw-fb.has{border-style:solid;border-color:var(--ok)}
@@ -642,7 +643,7 @@ function calcOrder(o,M){
   var st;
   if(o.status==='cancel')st='cancel';else if(o.status==='hold')st='hold';
   else if(t.qty>0&&rows.every(function(c){return c.deliv>=c.qty}))st='done';/* every drawing delivered, not just the total: extra on one item must not hide a short one */else if(t.deliv>0)st='part';else if(t.ready>0)st='ready';
-  else if(t.pack>0||t.pass>0)st='pack';else if(t.ret>0&&!isBr(o))st='back';else if(t.sent>0&&!isBr(o))st='galv';else if(t.prod>0||t.sent>0)st='prod';else st='new';
+  else if(t.pack>0||t.pass>0)st='pack';else if(t.ret>0&&!isBr(o))st='back';else if(t.sent>0&&!isBr(o))st='galv';else if(t.prod>0||t.sent>0||o.begun)st='prod';else st='new';/* o.begun = the day work started, recorded by hand before the first piece */
   var closed=st==='done'||st==='cancel'||o.status==='closed',td=today();
   var short=D.mats.filter(function(m){return m.orderId===o.id&&n(m.required)>n(m.received)});
   var matDate='',noDate=false;short.forEach(function(m){if(m.expected){if(m.expected>matDate)matDate=m.expected}else noDate=true});
@@ -650,6 +651,7 @@ function calcOrder(o,M){
   var oms=D.mats.filter(function(m){return m.orderId===o.id});
   var matAvail=!oms.length?'reg':(oms.every(function(m){return n(m.received)>=n(m.required)})?'full':(oms.every(function(m){return n(m.received)<=0})?'none':'part'));
   var started='';D.prod.forEach(function(r){if(r.orderId===o.id&&r.type!=='pack'&&r.date&&(!started||r.date<started))started=r.date});
+  if(o.begun&&(!started||o.begun<started))started=o.begun;
   var base=(o.startDate&&o.startDate>td)?o.startDate:td,start=started||(matDate&&matDate>base?matDate:base);
   var anyGv=divOf(o)!=='bracket'&&rows.some(function(c){return c.gv||c.px});
   var pdur=(o.startDate&&o.prodEnd)?Math.max(0,workDiff(o.prodEnd,o.startDate)):dv(o.prodDays,5);
@@ -692,6 +694,7 @@ function attLv(k){var a=ATT.filter(function(z){return z[0]===k})[0];return a?a[3
 function isUrgent(x){return x.attn.some(function(r){return attLv(r[0])===1})}
 function lastMoves(){
   var m={};function k(id,d){if(d&&(!m[id]||d>m[id]))m[id]=d}
+  D.orders.forEach(function(o){if(o.begun&&o.begun<=today())k(o.id,o.begun)});
   D.prod.forEach(function(r){k(r.orderId,r.date)});D.qc.forEach(function(r){k(r.orderId,r.date)});D.deliv.forEach(function(r){k(r.orderId,r.date)});
   D.galv.forEach(function(r){k(r.orderId,r.date);(r.returns||[]).forEach(function(y){k(r.orderId,y.date)})});
   return m;
@@ -2593,7 +2596,7 @@ function drSnap(at){
     D.galv=keep.galv.filter(upTo).map(function(r){return Object.assign({},r,{returns:(r.returns||[]).filter(upTo)})});
     var M=agg(),lm=lastMoves();
     /* an order closed after that day was still open on it: use it as it was then */
-    list=D.orders.filter(function(o){return !(o.pdoDate&&o.pdoDate>at)}).map(function(o){if(isLocked(o)&&o.closedAt&&ldate(o.closedAt)>at)o=Object.assign({},o,{status:'active',closedAt:'',closedBy:''});var x=calcOrder(o,M);x.lastMove=lm[o.id]||'';x.attn=attnOf(x);return x});
+    list=D.orders.filter(function(o){return !(o.pdoDate&&o.pdoDate>at)}).map(function(o){if(isLocked(o)&&o.closedAt&&ldate(o.closedAt)>at)o=Object.assign({},o,{status:'active',closedAt:'',closedBy:''});if(o.begun&&o.begun>at)o=Object.assign({},o,{begun:''});var x=calcOrder(o,M);x.lastMove=lm[o.id]||'';x.attn=attnOf(x);return x});
   }finally{D.prod=keep.prod;D.qc=keep.qc;D.deliv=keep.deliv;D.galv=keep.galv;DR_AT=''}
   return list.sort(function(a,b){return byPri(a.o,b.o)||byNo(a.o,b.o)});
 }
@@ -3065,7 +3068,7 @@ function swMax(act,c,out){
 }
 /* sending out and coming back: steel = galvanizing, bracket = powder coating */
 function swRows(act,x){if((act==='galv'||act==='ret')&&isBr(x.o)!==SW.pw)return [];var out=act==='ret'?galvOutOf(x.o.id):{};return x.rows.map(function(c){return {c:c,max:swMax(act,c,out)}}).filter(function(z){return z.max>0})}
-function swReset(act,pw){SW.act=act||'';SW.pw=!!pw;SW.gz='';SW.q='';SW.oid='';SW.vals={};SW.no='';SW.err='';SW.file=null}
+function swReset(act,pw){SWS.on=false;SW.act=act||'';SW.pw=!!pw;SW.gz='';SW.q='';SW.oid='';SW.vals={};SW.no='';SW.err='';SW.file=null}
 function swPick(id){SW.oid=id;SW.vals={};SW.file=null;SW.err='';SW.no=SW.act==='galv'?nextDn(SW.pw):'';if(SW.act==='galv'&&SW.pw)SW.gz=galvDef('galvanizer',true);render();window.scrollTo(0,0)}
 function swSave(){
   if(SW.busy)return;if(!swMay(SW.act)){swReset('');render();return}
@@ -3159,15 +3162,60 @@ function spCard(){
     L.length>MX?h('div',{class:'small-t'},'القايمة طويلة. صغّر الفترة عشان تشوف الباقي.'):null,
     L.length?h('div',{class:'small-t'},'لو في رقم غلط، كلّم المدير يصلّحه.'):null);
 }
+/* ORDER STATES on the workshop screen: not started / in production / on hold, each with its date. Everybody sees it; only a manager changes it (the online rules allow only managers to change an order). */
+var SWS={on:false,f:'all',q:''};
+var SWG=[['hold','⏸','متوقف','hold'],['new','⏳','لم يبدأ','new'],['prod','⚙','في الإنتاج','prod'],['fin','✓','خلص إنتاج','ready']];
+function stOf(x){return x.st==='hold'?'hold':x.st==='new'?'new':x.rows.length&&x.rows.every(function(c){return Math.max(c.prod,c.deliv)>=c.qty})?'fin':'prod'}
+function stCount(l){var c={all:l.length,hold:0,'new':0,prod:0,fin:0};l.forEach(function(x){c[stOf(x)]++});return c}
+function stOpen(){return V.list.filter(function(x){return !x.closed})}
+function beginDialog(o){
+  var d=inp('bg-d','date',today(),{min:'2020-01-01',max:today()}),err=h('div',{class:'msg',role:'alert'});
+  openModal(h('span',null,h('span',null,'بدء الإنتاج'),' · ',h('span',{'data-noi18n':''},o.no)),h('div',{class:'form'},h('div',{class:'grid'},fld('تاريخ بدء الشغل',d)),err,
+    h('div',{class:'bar'},h('button',{class:'btn primary',type:'button',onclick:function(){var bad=stDayBad(d.value);if(bad){err.textContent=bad;return}
+      stSave(o.id,function(c){return c.status!=='hold'},function(ob){ob.begun=d.value},'بدء الإنتاج')}},'حفظ'),h('button',{class:'btn',type:'button',onclick:closeModal},'إلغاء'))));
+}
+function stRow(x,mgr){
+  var o=x.o,g=stOf(x),G=SWG.filter(function(z){return z[0]===g})[0],ln=[],td=today();
+  function sp(t){return h('span',null,t)}function dt(d){return h('b',{class:'num',dir:'ltr'},fd(d))}
+  if(g==='hold'){var k=o.holdDate?dayDiff(td,o.holdDate):0;
+    ln.push(h('div',{class:'osx-x'},o.holdDate?[sp('متوقف من'),' ',dt(o.holdDate),k>0?[' · ',sp(dys(k))]:null]:sp('متوقف، من غير تاريخ متسجّل'),' · ',sp(hrName(o.holdReason))));
+    if(o.holdNote)ln.push(h('div',{'data-noi18n':''},o.holdNote))}
+  if(g==='new')ln.push(h('div',null,o.pdoDate?[sp('تاريخ أمر الإنتاج'),' ',dt(o.pdoDate)]:null));
+  else if(x.started)ln.push(h('div',null,sp('بدأ الإنتاج'),' ',dt(x.started)));
+  if(g!=='new'&&x.t.qty>0)ln.push(h('div',null,sp('اتنتج'),' ',h('span',{class:'num',dir:'ltr'},fq(x.t.prod)+' / '+fq(x.t.qty))));
+  (o.holdLog||[]).slice().reverse().forEach(function(l){ln.push(h('div',{class:'small-t'},sp('اتوقف قبل كده'),' ',h('span',{class:'num',dir:'ltr'},fd(l.from)+' → '+fd(l.to)),' · ',sp(hrName(l.reason))))});
+  function b(t,fn,c){return h('button',{class:'btn '+(c||''),type:'button',onclick:fn},t)}
+  var acts=!mgr?null:g==='hold'?[confirmBtn('▶ استئناف الأوردر',function(){stResume(o.id)},'btn primary')]:[
+    g==='new'?b('⚙ بدأ الإنتاج',function(){beginDialog(o)},'primary'):null,b('⏸ إيقاف الأوردر',function(){holdDialog(o,closeModal)}),
+    x.st==='prod'&&o.begun&&!(x.t.prod>0||x.t.sent>0)?confirmBtn('⏳ لم يبدأ',function(){stSave(o.id,function(c){return c.status!=='hold'&&!!c.begun},function(ob){ob.begun=''},'لم يبدأ')}):null];
+  return h('div',{class:'osx-r',style:'--c:var(--s-'+G[3]+')'},h('div',{class:'osx-h'},h('div',{class:'sw-on'},h('span',null,h('b',{'data-noi18n':''},o.no),' ',dTag(o)),h('small',{'data-noi18n':''},[clientOf(o),pj(o)].filter(Boolean).join(' · '))),
+    h('span',{class:'osx-p'},G[1]+' ',sp(G[2]))),ln,g==='prod'&&x.st!=='prod'||g==='fin'?h('div',null,pill(x.st)):null,acts?h('div',{class:'bar'},acts):null);
+}
+function vState(){
+  var mgr=isMgr(),all=stOpen(),box=h('div',{class:'sw-list'}),chips=h('div',{class:'bar osx-c'});
+  function list(){
+    var q=pdoClean(SWS.q).toLowerCase(),m=all.filter(function(x){var o=x.o;return !q?dvIn(o):(o.no+' '+pj(o)+' '+(o.title||'')+' '+clientOf(o)).toLowerCase().indexOf(q)>=0}),c=stCount(m);
+    chips.textContent='';add(chips,[['all','','الكل']].concat(SWG).map(function(g){return h('button',{class:'chip',type:'button','aria-pressed':String(SWS.f===g[0]),onclick:function(){SWS.f=g[0];list()}},g[1]?g[1]+' ':null,h('span',null,g[2]),' ',h('b',{class:'num'},fq(c[g[0]])))}));
+    var l=m.filter(function(x){return SWS.f==='all'||stOf(x)===SWS.f});
+    box.textContent='';add(box,l.length?l.map(function(x){return stRow(x,mgr)}):h('div',{class:'empty'},h('b',null,'مفيش أوردرات هنا')));
+  }
+  list();
+  return [h('div',{class:'sw-hd',style:'--c:var(--s-hold)'},h('button',{class:'btn',type:'button',onclick:function(){SWS.on=false;render();window.scrollTo(0,0)}},'← رجوع'),h('b',null,'📋 ',h('span',null,'حالة الأوردرات'))),
+    dvBar(function(){SWS.q='';render()}),chips,
+    h('input',{class:'in sw-q',id:'st-q',type:'search',inputmode:'search',autocomplete:'off',placeholder:'اكتب رقم الأوردر أو اسم المشروع','aria-label':'بحث',value:SWS.q,oninput:function(e){SWS.q=e.target.value;list()}}),
+    mgr?null:h('div',{class:'small-t osx-c'},'تغيير الحالة للمدير بس.'),box];
+}
 function vShop(){
   if(SW.act&&!swMay(SW.act))swReset('');
+  if(SWS.on&&!SW.act)return vState();
   SP=SPS[spKey()]||{k:SW.act?'d30':'today',a:'',b:''};
   var out=[];
   if(SW.ok)out.push(h('div',{class:'sw-ok',role:'status'},h('b',null,'✓ اتحفظ'),' ',h('span',null,SW.ok)));
   if(SW.warn&&!SW.act)out.push(h('div',{class:'sw-warn',role:'alert'},SW.warn));
   if(!SW.act){
-    var nm0=D.deliv.filter(noNote).length;
+    var nm0=D.deliv.filter(noNote).length,nst=stCount(stOpen().filter(function(x){return dvIn(x.o)}));
     out.push(dvBar(render),h('div',{class:'sw-acts'},SHA.filter(function(a){return swMay(a[0])&&!(dvPick()==='bracket'&&(a[0]==='galv'||a[0]==='ret'))}).map(function(a){return h('button',{class:'sw-act',type:'button',style:'--c:var(--s-'+a[3]+')',onclick:function(){swReset(a[0]);SW.ok='';SW.warn='';render()}},h('span',{class:'sw-ic','aria-hidden':'true'},a[1]),h('b',null,a[2]))})),pwBtns(),
+      h('button',{class:'sw-note osx-b',type:'button',onclick:function(){SWS={on:true,f:'all',q:''};SW.ok='';SW.warn='';render();window.scrollTo(0,0)}},h('b',null,'📋 ',h('span',null,'حالة الأوردرات')),h('span',{class:'small-t'},SWG.slice(0,3).map(function(g,i){return [i?' · ':null,h('span',null,g[2]),' ',h('b',{class:'num'},fq(nst[g[0]]))]}))),
       h('button',{class:'sw-note',type:'button',onclick:function(){NT.f=nm0?'miss':'all';NT.q='';openNotes(null,'deliv')}},h('b',null,'📄 أذونات التسليم'),h('span',{class:'small-t'},nm0?'محتاج إذن: '+nm0:'رفع وتنزيل')));
     out.push(spCard());
     return out;
@@ -3699,7 +3747,7 @@ function showWhen(x){
   var o=x.o,td=today();
   if(x.st==='done')return {k:'ok',big:fd(lastDeliv(o.id)),t:'اتسلّم بالكامل'};
   if(x.closed)return {k:'mute',big:'—',t:'الأوردر مقفول'};
-  if(x.st==='hold')return {k:'late',big:'—',t:'الأوردر موقوف: '+hrName(o.holdReason)};
+  if(x.st==='hold')return {k:'late',big:'—',t:'الأوردر موقوف: '+hrName(o.holdReason)+(o.holdDate?' (من '+fd(o.holdDate)+')':'')};
   var nx='';x.rows.forEach(function(c){c.plan.forEach(function(b){if(b.st!=='done'&&b.date&&(!nx||b.date<nx))nx=b.date})});
   /* a late batch counts even when the order's own date is still ahead, like the rest of the system */
   var d=x.late&&nx&&nx<td&&!(o.due&&o.due<nx)?nx:(o.due||nx),left=d?dayDiff(d,td):0;if(x.late)left=-x.late;
@@ -3713,7 +3761,7 @@ function showSteps(x){
   function st(a,b,any){return b>0&&a>=b?'done':(a>0||any?'now':'wait')}
   return [['📋','الأوردر اتسجّل','done',fd(o.pdoDate||ldate(o.createdAt))],
     ['📦','الخامات',!ms.length?'wait':st(mk,ms.length),ms.length?mk+' / '+ms.length:'مش متسجلة'],
-    ['⚙','الإنتاج',st(pr,q),dbPct(pr,q)+'%'],
+    ['⚙','الإنتاج',st(pr,q,!!o.begun),dbPct(pr,q)+'%'],
     gvq>0?[isBr(o)?'🎨':'🔥',gx(o,'الجلفنة'),st(gr,gvq,gs>0),gs>gr?'عندهم '+fq(gs-gr)+' قطعة':dbPct(gr,gvq)+'%']:null,
     ['🚚','التسليم',st(dl2,q),dbPct(dl2,q)+'%']].filter(Boolean);
 }
@@ -3970,6 +4018,7 @@ function openOrder(id,preNo){
     ob.priority=!!f.pri.checked;ob.client=f.client.value.trim();ob.items=its;
     if(o)its.forEach(function(i){var w=(o.items||[]).filter(function(z){return z.id===i.id})[0];if(w&&w.edits)i.edits=w.edits});/* the form does not show a drawing's change history: keep it */
     ob.division=f.division.value;ob.status=o?f.status.value:'active';
+    if(o&&o.status==='hold'&&ob.status!=='hold')holdEnd(ob);else if(o&&o.status!=='hold'&&ob.status==='hold'){ob.holdDate=today();ob.holdReason='';ob.holdNote=''}
     var stamp=dueStamp(o,ob,dr?dr.why():'');
     /* materials, removals (which return stock) and the log follow only a saved order: a refused save changes nothing */
     if(!o&&onlyMode()){S.nwNo='';S.nwOk={id:ob.id,no:ob.no,wait:true}}
@@ -3998,23 +4047,41 @@ function holdBar(o){
   if(o.status==='hold'){
     return h('div',{class:'notice',style:'display:flex;gap:10px;flex-wrap:wrap;align-items:center'},
       h('span',null,'الأوردر موقوف بسبب: ',h('b',null,hrName(o.holdReason)),o.holdDate?' · من '+fd(o.holdDate):'',o.holdNote?' — '+o.holdNote:''),h('span',{class:'sp'}),
-      h('button',{class:'btn small primary',type:'button',onclick:function(){
-        var ob=Object.assign({},o);ob.holdLog=(o.holdLog||[]).concat([{reason:o.holdReason||'',note:o.holdNote||'',from:o.holdDate||'',to:today()}]);
-        ob.status='active';ob.holdReason='';ob.holdNote='';ob.holdDate='';logOrder(o,ob,'استئناف الأوردر');persist('orders',ob).then(function(){closeModal()});
-      }},'استئناف الأوردر'));
+      h('button',{class:'btn small primary',type:'button',onclick:function(){stResume(o.id)}},'استئناف الأوردر'));
   }
   return h('div',{class:'bar'},h('button',{class:'btn small',type:'button',onclick:function(){holdDialog(o)}},'⏸ إيقاف الأوردر'),
     (o.holdLog||[]).length?h('span',{class:'small-t'},'اتوقف قبل كده '+o.holdLog.length+(o.holdLog.length===1?' مرة':' مرات')+': '+o.holdLog.map(function(l){return hrName(l.reason)}).join('، ')):null);
 }
-function holdDialog(o){
+/* changes the state of an order on its newest copy, and never over a change somebody else made meanwhile. chk = refuse when the order is no longer in that state */
+var STB=false;
+function stSave(id,chk,fn,head,extra){
+  if(STB){alertBox('لسه بيحفظ التعديل اللي قبله. استنى ثانية وجرّب تاني.');return}var cur=orderOf(id),pn=$('panel').firstChild;/* the form this save came from: only that one is closed after it */
+  if(!cur||isLocked(cur)||cur.status==='cancel'||!chk(cur)){closeModal();alertBox('حالة الأوردر اتغيّرت من حد تاني. راجعها الأول.');render();return}
+  var ob=Object.assign({},cur);fn(ob);STB=true;
+  var tm=setTimeout(function(){STB=false;alertBox('الحفظ اتأخر. اتأكد من الإنترنت وراجع حالة الأوردر قبل ما تجرّب تاني.')},20000);
+  onSaved(persist('orders',ob,{expect:cur.updatedAt||''}),function(ok){STB=false;clearTimeout(tm);
+    if(!ok){alertBox('ما اتحفظش. راجع حالة الأوردر والإنترنت، وجرّب تاني.');return}
+    if(usingDb)localPut('orders',ob);logOrder(cur,ob,head,extra);if(pn&&$('panel').firstChild===pn)closeModal();sched()});
+}
+function stResume(id){
+  stSave(id,function(o){return o.status==='hold'},function(ob){holdEnd(ob);ob.status='active'},'استئناف الأوردر');
+}
+/* the hold is over: it goes to the order's history */
+function holdEnd(ob){
+  ob.holdLog=(ob.holdLog||[]).concat([{reason:ob.holdReason||'',note:ob.holdNote||'',from:ob.holdDate||'',to:today()}]);
+  ob.holdReason='';ob.holdNote='';ob.holdDate='';
+}
+/* a day typed by hand: real, and not in the future */
+function stDayBad(d){return !d||d<'2020-01-01'||d>today()?'اختار تاريخ صحيح، النهارده أو قبله.':''}
+function holdDialog(o,back){
   var why=h('select',{class:'in',id:'hd-why','aria-label':'سبب الإيقاف'},HR.map(function(r){return h('option',{value:r[0]},r[1])})),
       note=h('textarea',{class:'in',id:'hd-note',rows:'3',placeholder:'ملاحظة (اختياري) — مثلًا: مستنيين رسمة معدلة من المكتب','aria-label':'ملاحظة الإيقاف'}),
-      dt=inp('hd-date','date',today());
-  var body=h('div',{class:'form'},h('div',{class:'grid'},fld('سبب الإيقاف',why),fld('تاريخ الإيقاف',dt),fld('ملاحظة',note,true)),
+      dt=inp('hd-date','date',today(),{min:'2020-01-01',max:today()}),err=h('div',{class:'msg',role:'alert'});
+  var body=h('div',{class:'form'},h('div',{class:'grid'},fld('سبب الإيقاف',why),fld('تاريخ الإيقاف',dt),fld('ملاحظة',note,true)),err,
     h('div',{class:'bar'},h('button',{class:'btn primary',type:'button',onclick:function(){
-      var ob=Object.assign({},o);ob.status='hold';ob.holdReason=why.value;ob.holdNote=note.value.trim();ob.holdDate=dt.value||today();
-      logOrder(o,ob,'إيقاف الأوردر',ob.holdNote?['ملاحظة: '+ob.holdNote]:[]);persist('orders',ob).then(function(){closeModal()});
-    }},'إيقاف الأوردر'),h('button',{class:'btn',type:'button',onclick:function(){openDetail(o.id)}},'رجوع')));
+      var bad=stDayBad(dt.value),nt=note.value.trim();if(bad){err.textContent=bad;return}
+      stSave(o.id,function(c){return c.status!=='hold'},function(ob){ob.status='hold';ob.holdReason=why.value;ob.holdNote=nt;ob.holdDate=dt.value},'إيقاف الأوردر',['تاريخ الإيقاف: '+fd(dt.value)].concat(nt?['ملاحظة: '+nt]:[]));
+    }},'إيقاف الأوردر'),h('button',{class:'btn',type:'button',onclick:function(){if(back)back();else openDetail(o.id)}},'رجوع')));
   openModal('إيقاف أوردر '+o.no,body);
 }
 function openDetail(id){
@@ -4867,7 +4934,7 @@ function planTxt(ps){return (ps||[]).map(function(b){return fq(b.qty)+' ('+fd(b.
 function orderDiff(a,b){
   var L=[];a=a||{};b=b||{};
   [['no','رقم الأوردر'],['title','وصف الأوردر'],['site','اسم المشروع'],['owner','المسؤول'],['division','القسم',function(v){return v==='bracket'?'BRACKET':'حديد'}],['pdoDate','تاريخ أمر الإنتاج',fd],['due','ميعاد التسليم',fd],
-   ['startDate','بدء الإنتاج',fd],['prodEnd','نهاية الإنتاج',fd],['galvDays','أيام الجلفنة'],['finDays','أيام التنظيف']].forEach(function(f){var s=f[0]==='division'?was(f[1],a.division||'steel',b.division||'steel',f[2]):was(f[1],a[f[0]],b[f[0]],f[2]);if(s)L.push(s)});/* no division field = steel */
+   ['startDate','بدء الإنتاج',fd],['begun','تاريخ بدء الشغل',fd],['prodEnd','نهاية الإنتاج',fd],['galvDays','أيام الجلفنة'],['finDays','أيام التنظيف']].forEach(function(f){var s=f[0]==='division'?was(f[1],a.division||'steel',b.division||'steel',f[2]):was(f[1],a[f[0]],b[f[0]],f[2]);if(s)L.push(s)});/* no division field = steel */
   var s1=was('العميل',clientOf(a),clientOf(b));if(s1)L.push(s1);
   s1=was('الحالة',STL[a.status||'active']||a.status,STL[b.status||'active']||b.status);if(s1)L.push(s1+(b.status==='hold'&&b.holdReason?' ('+hrName(b.holdReason)+')':''));
   if(!!a.priority!==!!b.priority)L.push(b.priority?'بقى له أولوية ⭐':'اتشالت الأولوية');
@@ -5714,6 +5781,10 @@ Object.assign(FULL,{"عرض الأوردر":"Order view","تسجيل الورش�
 Object.assign(FULL,{"سجل الإنتاج":"Production record","سجل إرسال الجلفنة":"Sent to galvanizing record","سجل الرجوع من الجلفنة":"Back from galvanizing record","سجل التسليم":"Delivery record","سجل إرسال البودر":"Sent to powder coating record","سجل الرجوع من البودر":"Back from powder coating record","لسه مفيش حاجة اتسجّلت على الأوردر ده هنا.":"Nothing is recorded on this order here yet.","من يوم":"From","لحد يوم":"To","امبارح":"Yesterday","أول امبارح":"Day before yesterday","الأسبوع اللي فات":"Last week","آخر 7 أيام":"Last 7 days","آخر 30 يوم":"Last 30 days","اعرض":"Show","اللي اتسجّل":"Recorded","مفيش حاجة اتسجّلت في الفترة دي.":"Nothing was recorded in this period.","القايمة طويلة. صغّر الفترة عشان تشوف الباقي.":"The list is long. Choose a shorter period to see the rest.","العدد":"Pieces","الحركات":"Movements","النهارده":"Today","إجمالي المنتج":"Total produced","تاريخ الإنتاج":"Production date","✓ اتنتج بالكامل":"✓ Fully produced","اتنتج":"Produced","اتسلّم":"Delivered"});
 Object.assign(FULL,{"براكت":"Bracket","القسم":"Division","مسؤول القسم":"Section head","راح البودر كوتنج":"Sent to powder coating","رجع من البودر كوتنج":"Back from powder coating","براكت · لو الأوردر محتاج":"Bracket · only if the order needs it","قطعة بره":"pcs out","قطعة لسه في البودر كوتنج. سجّل رجوعها الأول.":"pcs are still at powder coating. Record their return first.","مصنع البودر (اختياري)":"Powder coating plant (optional)","🎨 إرسال للبودر (براكت)":"🎨 Send to powder coating (bracket)","🎨 إرسال للبودر: اختار الأوردر":"🎨 Send to powder coating: choose the order","🎨 إرسال للبودر:":"🎨 Send to powder coating:","🎨 عند البودر دلوقتي:":"🎨 At powder coating now:","+ بودر كوتنج":"+ Powder coating","🎨 راح البودر":"🎨 Sent to powder coating","↩ رجع من البودر":"↩ Back from powder coating","البراكت مالوش جلفنة. لو محتاج يروح بره، استخدم زرار «راح البودر كوتنج».":"Bracket orders do not go to galvanizing. If pieces must go out, use the “Sent to powder coating” button."});
 Object.assign(FULL,{"← رجوع":"← Back"});
+Object.assign(FULL,{"متوقف":"On hold","لم يبدأ":"Not started","⏳ لم يبدأ":"⏳ Not started","في الإنتاج":"In production","خلص إنتاج":"Production finished","حالة الأوردرات":"Orders status","متوقف من":"On hold since","متوقف، من غير تاريخ متسجّل":"On hold, no date recorded","بدأ الإنتاج":"Production started","⚙ بدأ الإنتاج":"⚙ Production started","بدء الإنتاج":"Production start","تاريخ بدء الشغل":"Work start date","اتوقف قبل كده":"Earlier hold","▶ استئناف الأوردر":"▶ Resume order","⏸ إيقاف الأوردر":"⏸ Put on hold","الحفظ اتأخر. اتأكد من الإنترنت وراجع حالة الأوردر قبل ما تجرّب تاني.":"Saving is taking too long. Check the internet and the order's status before trying again.","لسه بيحفظ التعديل اللي قبله. استنى ثانية وجرّب تاني.":"The previous change is still being saved. Wait a second and try again.","ما اتحفظش. راجع حالة الأوردر والإنترنت، وجرّب تاني.":"Not saved. Check the order's status and the internet, then try again.","تغيير الحالة للمدير بس.":"Only the manager changes the status.",
+  "حالة الأوردر اتغيّرت من حد تاني. راجعها الأول.":"Somebody else changed this order's status. Check it first.","اختار تاريخ صحيح، النهارده أو قبله.":"Choose a valid date, today or earlier."});
+Object.assign(DICT,{"تاريخ بدء الشغل":"Work start date","لم يبدأ":"Not started"});
+PAT.unshift([/^(\d+) (?:أيام|يوم)$/g,function(m,a){return a+(a==='1'?' day':' days')}]);
 Object.assign(FULL,{"🌐 ترجم": "🌐 Translate", "🌐 عربي ← إنجليزي": "🌐 Arabic → English", "جاري الترجمة...": "Translating...", "الترجمة مش متاحة على الجهاز ده دلوقتي.": "Translation is not available on this device now.", "الرسالة اتبعتت من غير ترجمة. الترجمة مش متاحة على الجهاز ده دلوقتي.": "The message was sent without a translation. Translation is not available on this device now.", "اللي تكتبه بالعربي يظهر بالإنجليزي للكل، والعربي تحته": "What you write in Arabic shows in English for everybody, with the Arabic under it"});
 Object.assign(FULL,{"✓ الصورة اتنسخت": "✓ Picture copied", "✓ الصورة اتحفظت على الجهاز": "✓ Picture saved on the device", "1. افتح واتساب:": "1. Open WhatsApp:", "برنامج واتساب": "WhatsApp program", "2. اختار الشخص أو الجروب.": "2. Choose the person or the group.", "3. دوس Ctrl+V، هتظهر الصورة، ودوس إرسال.": "3. Press Ctrl+V, the picture appears, then press Send.", "3. اسحب الصورة من التنزيلات على الشات، ودوس إرسال.": "3. Drag the picture from Downloads into the chat, then press Send."});
 Object.assign(FULL,{"اسمح للمتصفح يستخدم الميكروفون.": "Allow the browser to use the microphone.", "بيسجّل": "Recording", "■ خلّصت": "■ Done", "المتصفح رافض الميكروفون. اسمح بيه من إعدادات الموقع.": "The browser refuses the microphone. Allow it in the site settings.", "مفيش ميكروفون شغال على الجهاز ده.": "No working microphone on this device.", "التسجيل قصير أوي. جرّب تاني.": "The recording is too short. Try again.", "الكلام بالإنجليزي": "The words in English", "اكتب الكلام بالإنجليزي (اختياري)": "Type the words in English (optional)", "جاري الإرسال...": "Sending...", "التسجيل ما اتبعتش. اتأكد من الإنترنت وجرّب تاني.": "The recording was not sent. Check the internet and try again.", "سجّل تاني": "Record again", "امسح": "Discard", "الكلام ما اتكتبش. اكتبه بنفسك أو ابعت الصوت بس.": "The words were not written. Type them, or send the voice only.", "هتتكلم": "You will speak", "حوّل الكلام لكتابة إنجليزي": "Turn the words into English text", "🎤 ابدأ": "🎤 Start", "الكتابة بتتم بخدمة الصوت بتاعة المتصفح (Google). لو شلت العلامة، الصوت بيتحفظ في السيستم بس.": "The words are written by the browser's voice service (Google). Without the tick, the voice is kept only in the system.", "شغّل التسجيل": "Play the recording", "تعذر تحميل التسجيل.": "Could not load the recording.", "سجّل رسالة صوت": "Record a voice message"});
