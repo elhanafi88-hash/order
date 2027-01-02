@@ -10,6 +10,7 @@ rules_version = '2';
 //   view:    reads the data only (project managers); its sign-in is written in the log
 //   inside shop / store / both, the list "p" narrows it to the chosen permissions
 //   "new" in the list p (any role): adds new orders with their materials and PDF, but never changes or deletes an order
+//   "state" in the list p (shop, store, both): puts an order on hold, resumes it or marks it started. It writes only the order's fields "s" and "u", never the order itself
 //   shop, store and both can add files (delivery notes), but not change or delete them
 service cloud.firestore {
   match /databases/{database}/documents {
@@ -27,6 +28,12 @@ service cloud.firestore {
     function can(k) { return worker() && (('p' in me()) ? (k in me().p) : (role() == 'both' || role() == (k == 'store' ? 'store' : 'shop'))); }
 
     function adder() { return signed() && role() in ['shop', 'store', 'both', 'view'] && 'p' in me() && 'new' in me().p; }
+
+    // the state of an order is kept beside it in "s" (firebase-shim.js); everything else of the order ("j") must stay as it was
+    function stater() { return worker() && 'p' in me() && 'state' in me().p; }
+    function onlyState() { return request.resource.data.diff(resource.data).affectedKeys().hasOnly(['s', 'u'])
+                    && request.resource.data.s is string && request.resource.data.s.size() <= 20000
+                    && request.resource.data.u is string && request.resource.data.u.size() <= 40; }
 
     function chatter() { return signed() && role() in ['shop', 'store', 'both', 'view'] && (!('p' in me()) || 'chat' in me().p); }
 
@@ -46,7 +53,8 @@ service cloud.firestore {
                     || (col in ['o_orders', 'o_mats'] && adder())
                     || (col in ['o_docs', 'o_blobs'] && (worker() || adder())) || (col == 'o_blobs' && chatter())
                     || (col == 'o_log' && signed() && role() in ['shop', 'store', 'both', 'view']);
-      allow update: if (col == 'o_galv' && can('galv')) || (col in ['o_stock', 'o_mats'] && can('store'));
+      allow update: if (col == 'o_galv' && can('galv')) || (col in ['o_stock', 'o_mats'] && can('store'))
+                    || (col == 'o_orders' && stater() && onlyState());
     }
     // team chat: everybody on the list, unless "chat" is not in their list p; everybody writes under their own email and name; nobody edits, a manager deletes
     match /o_chat/{id} {

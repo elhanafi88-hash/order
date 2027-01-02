@@ -155,9 +155,27 @@
     if (data && typeof data.updatedAt === "string") o.u = data.updatedAt;
     return o;
   }
+  /* The state of an order (on hold / started) changed by somebody who is not a manager is kept beside the order, in "s":
+     the rules let that person write only "s" and "u", never the order itself ("j"). Only these fields are taken from it, and never over a closed or cancelled order.
+     The next full save by a manager already holds the state, and drops "s". */
+  var STATE_KEYS = ["status", "holdReason", "holdNote", "holdDate", "holdLog", "begun", "updatedAt"];
+  function pickState(o) { var r = {}; STATE_KEYS.forEach(function (k) { var x = o ? o[k] : undefined;
+    if (k === "holdLog") { if (Array.isArray(x)) r[k] = x.filter(function (l) { return l && typeof l === "object" && ["reason", "note", "from", "to"].every(function (f) { return l[f] === undefined || typeof l[f] === "string"; }); }); }
+    else if (typeof x === "string") r[k] = x; });
+    if (!r.status) r.status = "active"; /* an old order without a status is an open one */
+    return r; }
   function dec(raw) {
     if (!raw) return {};
-    if (typeof raw.j === "string") { try { var v = JSON.parse(raw.j); return v && typeof v === "object" ? v : {}; } catch (e) { return {}; } }
+    if (typeof raw.j === "string") {
+      try {
+        var v = JSON.parse(raw.j); if (!v || typeof v !== "object") return {};
+        if (typeof raw.s === "string") {
+          var s = null; try { s = pickState(JSON.parse(raw.s)); } catch (e1) {}
+          if (s && (s.status === "active" || s.status === "hold") && (v.status || "active") !== "closed" && v.status !== "cancel") Object.assign(v, s);
+        }
+        return v;
+      } catch (e) { return {}; }
+    }
     return raw; /* a record written by hand in the console: use it as it is */
   }
   /* Saves wait for the server. Count the ones still on the way: warn before closing the page,
@@ -230,6 +248,7 @@
       var i = path.indexOf("/"), col = path.slice(0, i), id = path.slice(i + 1), ref = C(col).doc(id);
       return {
         /* opts.expect (optional): the data.updatedAt this save was based on.
+           opts.state (orders only): write only the state fields, for an account that may not change the order itself.
            null = the record must not exist yet; "" = it exists without updatedAt.
            If someone else saved in between, nothing is written and the promise fails with code "conflict". */
         set: function (data, opts) {
@@ -243,7 +262,8 @@
                 var cur = dec(snap.data()).updatedAt;
                 if (opts.expect ? cur !== opts.expect : (cur != null && cur !== "")) throw conflict();
               }
-              tx.set(ref, enc(data));
+              if (opts.state) tx.update(ref, { s: JSON.stringify(pickState(data)), u: data.updatedAt || "" });
+              else tx.set(ref, enc(data));
             });
           }); });
         },
